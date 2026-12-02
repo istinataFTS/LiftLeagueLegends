@@ -59,6 +59,15 @@ void main() {
     when(
       () => userProfileRepository.getProfile(any()),
     ).thenAnswer((_) async => const Left(CacheFailure('no profile')));
+
+    // ProfileCubit subscribes to session changes in its constructor and
+    // reads the phone's profile copy before the server's.
+    when(
+      () => repository.watchSessionChanges(),
+    ).thenAnswer((_) => const Stream<void>.empty());
+    when(
+      () => userProfileRepository.getCachedProfile(any()),
+    ).thenAnswer((_) async => const Right(null));
   });
 
   tearDown(() async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/auth/auth_session_service.dart';
 import 'package:fitness_tracker/core/errors/failures.dart';
+import 'package:fitness_tracker/core/errors/sync_failures.dart';
 import 'package:fitness_tracker/core/session/session_sync_service.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
@@ -40,6 +41,7 @@ void main() {
   late _MockUserProfileRepository mockProfileRepo;
   late ProfileCubit sut;
   late StreamController<void> sessionEstablishedController;
+  late StreamController<void> sessionChangesController;
 
   final AppUser testUser = AppUser(
     id: 'user-1',
@@ -72,6 +74,15 @@ void main() {
       () => mockSyncService.onSessionEstablished,
     ).thenAnswer((_) => sessionEstablishedController.stream);
 
+    sessionChangesController = StreamController<void>.broadcast();
+    when(
+      () => mockSessionRepo.watchSessionChanges(),
+    ).thenAnswer((_) => sessionChangesController.stream);
+
+    when(
+      () => mockProfileRepo.getCachedProfile(any()),
+    ).thenAnswer((_) async => const Right(null));
+
     sut = ProfileCubit(
       repository: mockSessionRepo,
       sessionSyncService: mockSyncService,
@@ -83,6 +94,7 @@ void main() {
   tearDown(() async {
     await sut.close();
     await sessionEstablishedController.close();
+    await sessionChangesController.close();
   });
 
   // ---------------------------------------------------------------------------
@@ -392,5 +404,302 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       // Reaching here without a StateError is the assertion.
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Fast start: the phone's session opens the app; the profile follows
+  // ---------------------------------------------------------------------------
+  group('fast start', () {
+    final UserProfile cachedProfile = testProfile.copyWith(
+      displayName: 'Alice (cached)',
+    );
+
+    test(
+      'loadProfile emits session and hasLoaded before the remote profile returns',
+      () async {
+        final Completer<Either<Failure, UserProfile?>> remote =
+            Completer<Either<Failure, UserProfile?>>();
+        when(
+          () => mockSessionRepo.getCurrentSession(),
+        ).thenAnswer((_) async => Right(authenticatedSession));
+        when(
+          () => mockProfileRepo.getProfile('user-1'),
+        ).thenAnswer((_) => remote.future);
+
+        final Future<void> loading = sut.loadProfile();
+        await pumpEventQueue();
+
+        expect(sut.state.session, authenticatedSession);
+        expect(sut.state.hasLoaded, isTrue);
+        expect(sut.state.isLoading, isFalse);
+        expect(sut.state.userProfile, isNull);
+
+        remote.complete(Right(testProfile));
+        await loading;
+
+        expect(sut.state.userProfile, testProfile);
+      },
+    );
+
+    test('shows the cached profile, then the fresh remote profile', () async {
+      final Completer<Either<Failure, UserProfile?>> remote =
+          Completer<Either<Failure, UserProfile?>>();
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession));
+      when(
+        () => mockProfileRepo.getCachedProfile('user-1'),
+      ).thenAnswer((_) async => Right(cachedProfile));
+      when(
+        () => mockProfileRepo.getProfile('user-1'),
+      ).thenAnswer((_) => remote.future);
+
+      final Future<void> loading = sut.loadProfile();
+      await pumpEventQueue();
+
+      expect(sut.state.userProfile, cachedProfile);
+
+      remote.complete(Right(testProfile));
+      await loading;
+
+      expect(sut.state.userProfile, testProfile);
+    });
+
+    test(
+      'keeps the cached profile when the server cannot be reached',
+      () async {
+        when(
+          () => mockSessionRepo.getCurrentSession(),
+        ).thenAnswer((_) async => Right(authenticatedSession));
+        when(
+          () => mockProfileRepo.getCachedProfile('user-1'),
+        ).thenAnswer((_) async => Right(cachedProfile));
+        when(
+          () => mockProfileRepo.getProfile('user-1'),
+        ).thenAnswer((_) async => const Left(NetworkSyncFailure('offline')));
+
+        await sut.loadProfile();
+
+        expect(sut.state.userProfile, cachedProfile);
+        expect(sut.state.session, authenticatedSession);
+        expect(sut.state.errorMessage, isNull);
+      },
+    );
+
+    test('ignores a late remote profile after sign-out', () async {
+      final Completer<Either<Failure, UserProfile?>> remote =
+          Completer<Either<Failure, UserProfile?>>();
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession));
+      when(
+        () => mockProfileRepo.getProfile('user-1'),
+      ).thenAnswer((_) => remote.future);
+
+      final Future<void> loading = sut.loadProfile();
+      await pumpEventQueue();
+
+      when(() => mockAuthService.signOut()).thenAnswer(
+        (_) async => const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'sign-out completed successfully',
+        ),
+      );
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => const Left(SessionLookupFailure()));
+      await sut.signOut();
+      expect(sut.state.session, isNull);
+
+      remote.complete(Right(testProfile));
+      await loading;
+
+      expect(sut.state.session, isNull);
+      expect(sut.state.userProfile, isNull);
+    });
+
+    test('ignores a late remote profile for a different user', () async {
+      const AppUser otherUser = AppUser(id: 'user-2', email: 'bob@example.com');
+      final Completer<Either<Failure, UserProfile?>> remote =
+          Completer<Either<Failure, UserProfile?>>();
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession));
+      when(
+        () => mockProfileRepo.getProfile('user-1'),
+      ).thenAnswer((_) => remote.future);
+      when(
+        () => mockProfileRepo.getProfile('user-2'),
+      ).thenAnswer((_) async => const Right(null));
+
+      final Future<void> loading = sut.loadProfile();
+      await pumpEventQueue();
+
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => const Right(AppSession(user: otherUser)));
+      sessionChangesController.add(null);
+      await pumpEventQueue();
+      expect(sut.state.session?.user.id, 'user-2');
+
+      remote.complete(Right(testProfile));
+      await loading;
+
+      expect(sut.state.session?.user.id, 'user-2');
+      expect(sut.state.userProfile, isNull);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Live session changes (lost / restored server login)
+  // ---------------------------------------------------------------------------
+  group('session changes', () {
+    test('re-reads the phone session when watchSessionChanges fires', () async {
+      await preloadAuthenticated();
+      final AppSession reauthSession = authenticatedSession.copyWith(
+        needsReauthentication: true,
+      );
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(reauthSession));
+
+      sessionChangesController.add(null);
+      await pumpEventQueue();
+
+      expect(sut.state.session, reauthSession);
+      expect(sut.state.session!.needsReauthentication, isTrue);
+      // Same user: the profile stays and is not fetched again.
+      expect(sut.state.userProfile, testProfile);
+      verify(() => mockProfileRepo.getProfile('user-1')).called(1);
+    });
+
+    test('ignores session changes while signOut is in progress', () async {
+      await preloadAuthenticated();
+      final Completer<SessionSyncActionResult> signOutResult =
+          Completer<SessionSyncActionResult>();
+      when(
+        () => mockAuthService.signOut(),
+      ).thenAnswer((_) => signOutResult.future);
+
+      final Future<void> signingOut = sut.signOut();
+      clearInteractions(mockSessionRepo);
+
+      // The user's own sign-out also makes gotrue emit signedOut.
+      sessionChangesController.add(null);
+      await pumpEventQueue();
+
+      verifyNever(() => mockSessionRepo.getCurrentSession());
+
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => const Left(SessionLookupFailure()));
+      signOutResult.complete(
+        const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'sign-out completed successfully',
+        ),
+      );
+      await signingOut;
+
+      expect(sut.state.session, isNull);
+    });
+
+    test('keeps the current session when the re-read fails', () async {
+      await preloadAuthenticated();
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => const Left(DatabaseFailure('locked')));
+
+      sessionChangesController.add(null);
+      await pumpEventQueue();
+
+      expect(sut.state.session, authenticatedSession);
+      expect(sut.state.userProfile, testProfile);
+      expect(sut.state.errorMessage, isNull);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // refreshProfile
+  // ---------------------------------------------------------------------------
+  group('refreshProfile', () {
+    setUp(() {
+      when(() => mockSyncService.runManualRefresh()).thenAnswer(
+        (_) async => const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'manual refresh completed successfully',
+        ),
+      );
+    });
+
+    test(
+      'keeps the session when the session lookup fails for a non-auth reason',
+      () async {
+        await preloadAuthenticated();
+        when(
+          () => mockSessionRepo.getCurrentSession(),
+        ).thenAnswer((_) async => const Left(DatabaseFailure('db locked')));
+
+        await sut.refreshProfile();
+
+        expect(sut.state.session, authenticatedSession);
+        expect(sut.state.userProfile, testProfile);
+        expect(sut.state.isLoading, isFalse);
+        expect(sut.state.errorMessage, 'db locked');
+      },
+    );
+
+    test('clears the session when no user is signed in', () async {
+      await preloadAuthenticated();
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => const Left(SessionLookupFailure()));
+
+      await sut.refreshProfile();
+
+      expect(sut.state.session, isNull);
+      expect(sut.state.userProfile, isNull);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Offline profile edits
+  // ---------------------------------------------------------------------------
+  group('offline profile edits', () {
+    test(
+      'updateProfile shows the offline message on a network failure',
+      () async {
+        await preloadAuthenticated();
+        when(() => mockProfileRepo.upsertProfile(any())).thenAnswer(
+          (_) async =>
+              const Left(NetworkSyncFailure('remote request timed out')),
+        );
+
+        await sut.updateProfile(testProfile.copyWith(displayName: 'Alice B'));
+
+        expect(sut.state.errorMessage, ProfileCubit.offlineEditMessage);
+        expect(
+          sut.state.errorMessage,
+          "You're offline — connect to edit your profile.",
+        );
+        expect(sut.state.userProfile, testProfile);
+        expect(sut.state.isLoading, isFalse);
+      },
+    );
+
+    test(
+      'updateUsername shows the offline message on a network failure',
+      () async {
+        await preloadAuthenticated();
+        when(
+          () => mockProfileRepo.upsertProfile(any()),
+        ).thenAnswer((_) async => const Left(NetworkSyncFailure('offline')));
+
+        final bool result = await sut.updateUsername('alice_2');
+
+        expect(result, isFalse);
+        expect(sut.state.errorMessage, ProfileCubit.offlineEditMessage);
+      },
+    );
   });
 }
