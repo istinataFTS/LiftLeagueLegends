@@ -32,9 +32,12 @@ abstract final class AppRouter {
           builder: (_) => const SettingsPage(),
         );
       case AppRoutes.signIn:
+        // An email argument makes this a re-sign-in for that account (see
+        // ReauthBanner); without one it is a normal sign-in.
+        final String? lockedEmail = settings.arguments as String?;
         return MaterialPageRoute<bool>(
           settings: settings,
-          builder: (_) => const SignInPage(),
+          builder: (_) => SignInPage(lockedEmail: lockedEmail),
         );
     }
     return null;
