@@ -144,26 +144,70 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
     AddWorkoutSetEvent event,
     Emitter<WorkoutState> emit,
   ) async {
-    emit(WorkoutLoading());
+    final WorkoutSet newSet = event.workoutSet;
+    final ExerciseInsight? insightBefore = _shownInsight;
+    final WorkoutSet? recordBefore = insightBefore?.personalRecord;
+    final bool isNewRecord =
+        insightBefore != null &&
+        insightBefore.exerciseId == newSet.exerciseId &&
+        GetExercisePersonalRecord.beats(newSet, recordBefore);
+
+    // Show the set straight away. No WorkoutLoading: the list, the count and
+    // the PR badge stay on screen while the write runs behind them.
+    // Only a set inside the loaded week joins the list; one logged to an
+    // earlier day would appear and then vanish on the reload.
+    if (_isInLoadedWeek(newSet)) {
+      _cachedWeeklySets = <WorkoutSet>[newSet, ..._cachedWeeklySets];
+    }
+    emit(
+      WorkoutLoaded(
+        _cachedWeeklySets,
+        selectedInsight: _withLocalTotals(
+          insightBefore,
+          personalRecord: isNewRecord ? newSet : recordBefore,
+        ),
+      ),
+    );
 
     // addWorkoutSet saves the set and runs a full muscle-stimulus rebuild so
     // that every date's rolling weekly load (including today's) reflects the
     // newly-logged set, regardless of which date it was logged to.
-    final addResult = await addWorkoutSet(event.workoutSet);
+    final addResult = await addWorkoutSet(newSet);
 
     await addResult.fold(
       (failure) async {
+        // Take the set back out by id rather than restoring a snapshot, so a
+        // set logged while this write ran stays on screen.
+        final ExerciseInsight? shownInsight = _shownInsight;
+        _cachedWeeklySets = _cachedWeeklySets
+            .where((WorkoutSet set) => set.id != newSet.id)
+            .toList();
+
+        // WorkoutError surfaces the message (the Log tab shows it as a
+        // snackbar); the reverted WorkoutLoaded right after puts the list
+        // back on screen.
         emit(WorkoutError(failure.message));
         emitEffect(WorkoutMutationFailedEffect(failure.message));
+        emit(
+          WorkoutLoaded(
+            _cachedWeeklySets,
+            selectedInsight: _withLocalTotals(
+              shownInsight,
+              personalRecord: shownInsight?.personalRecord?.id == newSet.id
+                  ? recordBefore
+                  : shownInsight?.personalRecord,
+            ),
+          ),
+        );
       },
       (_) async {
         // Derive which muscles the exercise targets for the UI notification.
         // The actual stimulus update is handled by the rebuild inside
         // AddWorkoutSet, so no separate DB write is needed here.
         final stimulusResult = await calculateMuscleStimulus.calculateForSet(
-          exerciseId: event.workoutSet.exerciseId,
+          exerciseId: newSet.exerciseId,
           sets: 1,
-          intensity: event.workoutSet.intensity,
+          intensity: newSet.intensity,
         );
 
         final affectedMuscles = stimulusResult.fold((failure) {
@@ -179,6 +223,9 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
             ? AppStrings.setLoggedNoMuscleMapping
             : AppStrings.setLogged;
 
+        // The authoritative reload (no loading state). It is also the only
+        // weekly reload after a log: AppDomainEffectsListener no longer
+        // dispatches a second RefreshWeeklySetsEvent for WorkoutLoggedEffect.
         await _loadWeeklySetsData(emit);
 
         emitEffect(
@@ -262,15 +309,10 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
     Exercise exercise,
     List<WorkoutSet> weeklySets,
   ) async {
-    final now = DateTime.now();
-    int setsToday = 0;
-    double volumeTodayKg = 0;
-    for (final set in weeklySets) {
-      if (set.exerciseId != exercise.id) continue;
-      if (!WeekDateUtils.isSameDay(set.date, now)) continue;
-      setsToday += 1;
-      volumeTodayKg += set.weight * set.reps;
-    }
+    final ({int sets, double volumeKg}) today = _todayTotals(
+      exercise.id,
+      weeklySets,
+    );
 
     // The PR read and the fatigue-map read are independent — kick both off
     // before awaiting either so they run in parallel.
@@ -324,10 +366,68 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
     return ExerciseInsight(
       exerciseId: exercise.id,
       personalRecord: personalRecord,
-      setsToday: setsToday,
-      volumeTodayKg: volumeTodayKg,
+      setsToday: today.sets,
+      volumeTodayKg: today.volumeKg,
       muscles: muscles,
     );
+  }
+
+  /// Whether [set] falls inside the window [GetWeeklySets] loads: Monday of
+  /// the current week onwards.
+  static bool _isInLoadedWeek(WorkoutSet set) {
+    final DateTime now = DateTime.now();
+    final DateTime weekStart = DateTime(
+      now.year,
+      now.month,
+      now.day - (now.weekday - DateTime.monday),
+    );
+    return !set.date.isBefore(weekStart);
+  }
+
+  /// The insight on screen right now, if any.
+  ExerciseInsight? get _shownInsight {
+    final WorkoutState current = state;
+    return current is WorkoutLoaded ? current.selectedInsight : null;
+  }
+
+  /// [insight] with today's count and volume recomputed from
+  /// [_cachedWeeklySets] and [personalRecord] as its record. The fatigue
+  /// chips are kept: they only change after the stimulus rebuild, and the
+  /// reload that follows it recomputes them.
+  ExerciseInsight? _withLocalTotals(
+    ExerciseInsight? insight, {
+    required WorkoutSet? personalRecord,
+  }) {
+    if (insight == null) return null;
+
+    final ({int sets, double volumeKg}) today = _todayTotals(
+      insight.exerciseId,
+      _cachedWeeklySets,
+    );
+    return ExerciseInsight(
+      exerciseId: insight.exerciseId,
+      personalRecord: personalRecord,
+      setsToday: today.sets,
+      volumeTodayKg: today.volumeKg,
+      muscles: insight.muscles,
+    );
+  }
+
+  /// Today's set count and kg volume for [exerciseId] within [sets].
+  ({int sets, double volumeKg}) _todayTotals(
+    String exerciseId,
+    List<WorkoutSet> sets,
+  ) {
+    final DateTime now = DateTime.now();
+    int count = 0;
+    double volumeKg = 0;
+    for (final WorkoutSet set in sets) {
+      if (set.exerciseId != exerciseId) continue;
+      if (!WeekDateUtils.isSameDay(set.date, now)) continue;
+      count += 1;
+      volumeKg += set.weight * set.reps;
+    }
+    return (sets: count, volumeKg: volumeKg);
   }
 
   List<WorkoutSet> get cachedWeeklySets => _cachedWeeklySets;

@@ -102,14 +102,6 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
         }
 
         widget.onLoggedSuccess?.call(_selectedDate);
-
-        // Retain form values — start a short cooldown to prevent accidental
-        // double-taps while the bloc processes the previous set.
-        setState(() => _logCooldownActive = true);
-        _logCooldownTimer?.cancel();
-        _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
-          if (mounted) setState(() => _logCooldownActive = false);
-        });
       }
     });
   }
@@ -589,6 +581,18 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
     );
 
     context.read<WorkoutBloc>().add(AddWorkoutSetEvent(workoutSet));
+    _startLogCooldown();
+  }
+
+  /// Retain form values — start a short cooldown to prevent accidental
+  /// double-taps. It starts on the tap: the bloc shows the set at once (no
+  /// loading state), so nothing else holds the button while the write runs.
+  void _startLogCooldown() {
+    setState(() => _logCooldownActive = true);
+    _logCooldownTimer?.cancel();
+    _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _logCooldownActive = false);
+    });
   }
 }
 

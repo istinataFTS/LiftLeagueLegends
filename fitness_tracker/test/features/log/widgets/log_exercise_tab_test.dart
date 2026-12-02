@@ -253,6 +253,56 @@ void main() {
           ),
         ),
       ).called(1);
+
+      // The tap starts the log cooldown; let it run out so no timer
+      // outlives the test.
+      await tester.pump(const Duration(milliseconds: 1300));
+    });
+
+    testWidgets('a second tap within the cooldown does not log twice', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(exerciseState: ExercisesLoaded(exercises)),
+      );
+      await tester.pumpAndSettle();
+
+      await selectBenchPress(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('exerciseRepsStepper')),
+          matching: find.text('+'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('exerciseWeightStepper')),
+          matching: find.text('+'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder logButton = find.text(AppStrings.logSetButton.toUpperCase());
+      await tester.tap(logButton);
+      await tester.pump();
+      await tester.tap(logButton, warnIfMissed: false);
+      await tester.pump();
+
+      verify(
+        () => workoutBloc.add(any(that: isA<AddWorkoutSetEvent>())),
+      ).called(1);
+
+      // Once the cooldown has run out, the next tap logs again.
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.tap(logButton);
+      await tester.pump();
+
+      verify(
+        () => workoutBloc.add(any(that: isA<AddWorkoutSetEvent>())),
+      ).called(1);
+
+      await tester.pump(const Duration(milliseconds: 1300));
     });
 
     testWidgets('renders the PR badge and nothing else from insight; count is '
