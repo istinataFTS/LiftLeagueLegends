@@ -48,6 +48,8 @@ The inclusion of `_tryRemoteFetch` as a `static` helper that catches specific re
 
 The `remoteDataSource.isConfigured` guard must appear before every remote call. Calling an unconfigured remote datasource does not crash (the noop impl returns empty results) but is wasteful and hides misconfiguration bugs.
 
+**Screen reads are `localOnly`.** Since the offline-first startup work (2026-12), `AuthenticatedDataSourcePreferenceResolver.resolveReadPreference()` always returns `DataSourcePreference.localOnly`, so every use case that asks it reads SQLite only. The `remoteThenLocal`, `localThenRemote` and `remoteOnly` branches stay for explicit callers; do not route a screen read through them. Remote data reaches the screen through sync and `SyncCompletionListener`.
+
 ### Write path delegation to `SyncCoordinator` (lines 143–176)
 
 `workout_set_repository_impl.dart:143-176` — `addSet`, `updateSet`, `deleteSet`, and `syncPendingSets` each contain a single line inside `RepositoryGuard.run`. The repository does not touch the local datasource for writes; that is the sync coordinator's job. This separation keeps the repository from accumulating sync logic and keeps the sync coordinator independently testable. If your repository writes directly to `localDataSource` for a mutable operation, that is a code smell — route it through a sync coordinator.

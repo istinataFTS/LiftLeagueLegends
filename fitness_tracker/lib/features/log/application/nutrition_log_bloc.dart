@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/bloc/bloc_effects_mixin.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../domain/entities/nutrition_log.dart';
 import '../../../domain/usecases/nutrition_logs/add_nutrition_log.dart';
 import '../../../domain/usecases/nutrition_logs/delete_nutrition_log.dart';
@@ -61,6 +62,14 @@ class RefreshDailyLogsEvent extends NutritionLogEvent {
 
   @override
   List<Object?> get props => [date];
+}
+
+/// Re-reads the day already on screen, without a loading state. Dispatched
+/// by the app's sync-completion listener after a sync. Ignored until a day
+/// has been loaded and while one is loading; a failed read keeps what is
+/// shown.
+class RefreshCurrentDayLogsEvent extends NutritionLogEvent {
+  const RefreshCurrentDayLogsEvent();
 }
 
 // ==================== States ====================
@@ -150,6 +159,7 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     on<UpdateNutritionLogEvent>(_onUpdateNutritionLog);
     on<DeleteNutritionLogEvent>(_onDeleteNutritionLog);
     on<RefreshDailyLogsEvent>(_onRefreshDailyLogs);
+    on<RefreshCurrentDayLogsEvent>(_onRefreshCurrentDayLogs);
   }
 
   Future<void> _onLoadDailyLogs(
@@ -202,6 +212,17 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     await _loadDay(event.date, emit);
   }
 
+  Future<void> _onRefreshCurrentDayLogs(
+    RefreshCurrentDayLogsEvent event,
+    Emitter<NutritionLogState> emit,
+  ) async {
+    if (state is NutritionLogInitial || state is NutritionLogLoading) {
+      return;
+    }
+
+    await _loadDay(_currentDate, emit, keepContentOnFailure: true);
+  }
+
   Future<void> _performNutritionMutation(
     Emitter<NutritionLogState> emit, {
     required Future<dynamic> Function() action,
@@ -221,21 +242,43 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     );
   }
 
-  Future<void> _loadDay(DateTime date, Emitter<NutritionLogState> emit) async {
+  Future<void> _loadDay(
+    DateTime date,
+    Emitter<NutritionLogState> emit, {
+    bool keepContentOnFailure = false,
+  }) async {
     final logsResult = await getLogsForDate(date);
 
     await logsResult.fold(
-      (failure) async => emit(NutritionLogError(failure.message)),
+      (failure) async =>
+          _onLoadFailure(failure.message, emit, keepContentOnFailure),
       (logs) async {
         final macrosResult = await getDailyMacros(date);
 
         macrosResult.fold(
-          (failure) => emit(NutritionLogError(failure.message)),
+          (failure) =>
+              _onLoadFailure(failure.message, emit, keepContentOnFailure),
           (macros) => emit(
             DailyLogsLoaded(date: date, logs: logs, dailyMacros: macros),
           ),
         );
       },
     );
+  }
+
+  void _onLoadFailure(
+    String message,
+    Emitter<NutritionLogState> emit,
+    bool keepContentOnFailure,
+  ) {
+    if (keepContentOnFailure) {
+      AppLogger.warning(
+        'Refreshing the shown day failed — $message; keeping it on screen',
+        category: 'nutrition_log_bloc',
+      );
+      return;
+    }
+
+    emit(NutritionLogError(message));
   }
 }

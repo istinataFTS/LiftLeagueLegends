@@ -366,4 +366,93 @@ void main() {
       );
     });
   });
+
+  group('RefreshCurrentDayLogsEvent', () {
+    final NutritionLog secondLog = NutritionLog(
+      id: 'log-2',
+      mealName: 'Rice',
+      proteinGrams: 4,
+      carbsGrams: 45,
+      fatGrams: 1,
+      calories: 205,
+      loggedAt: _logDate,
+      createdAt: _logDate,
+    );
+
+    blocTest<NutritionLogBloc, NutritionLogState>(
+      're-reads the shown day without a loading state',
+      build: buildBloc,
+      setUp: () {
+        when(
+          () => mockGetMacros(_logDate),
+        ).thenAnswer((_) async => const Right(_macros));
+      },
+      act: (bloc) async {
+        when(
+          () => mockGetLogs(_logDate),
+        ).thenAnswer((_) async => Right([_logFixture]));
+        bloc.add(LoadDailyLogsEvent(_logDate));
+        await Future<void>.delayed(Duration.zero);
+
+        when(
+          () => mockGetLogs(_logDate),
+        ).thenAnswer((_) async => Right([_logFixture, secondLog]));
+        bloc.add(const RefreshCurrentDayLogsEvent());
+      },
+      expect: () => [
+        isA<NutritionLogLoading>(),
+        DailyLogsLoaded(
+          date: _logDate,
+          logs: [_logFixture],
+          dailyMacros: _macros,
+        ),
+        DailyLogsLoaded(
+          date: _logDate,
+          logs: [_logFixture, secondLog],
+          dailyMacros: _macros,
+        ),
+      ],
+    );
+
+    blocTest<NutritionLogBloc, NutritionLogState>(
+      'keeps the shown day when the re-read fails',
+      build: buildBloc,
+      setUp: () {
+        when(
+          () => mockGetMacros(_logDate),
+        ).thenAnswer((_) async => const Right(_macros));
+      },
+      act: (bloc) async {
+        when(
+          () => mockGetLogs(_logDate),
+        ).thenAnswer((_) async => Right([_logFixture]));
+        bloc.add(LoadDailyLogsEvent(_logDate));
+        await Future<void>.delayed(Duration.zero);
+
+        when(
+          () => mockGetLogs(_logDate),
+        ).thenAnswer((_) async => const Left(_dbFailure));
+        bloc.add(const RefreshCurrentDayLogsEvent());
+      },
+      expect: () => [
+        isA<NutritionLogLoading>(),
+        DailyLogsLoaded(
+          date: _logDate,
+          logs: [_logFixture],
+          dailyMacros: _macros,
+        ),
+      ],
+    );
+
+    blocTest<NutritionLogBloc, NutritionLogState>(
+      'does nothing before the first load',
+      build: buildBloc,
+      act: (bloc) => bloc.add(const RefreshCurrentDayLogsEvent()),
+      expect: () => <NutritionLogState>[],
+      verify: (_) {
+        verifyZeroInteractions(mockGetLogs);
+        verifyZeroInteractions(mockGetMacros);
+      },
+    );
+  });
 }

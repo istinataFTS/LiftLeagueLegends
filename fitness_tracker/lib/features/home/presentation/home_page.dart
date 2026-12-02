@@ -3,11 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../core/session/session_display_name.dart';
+import '../../../core/session/session_sync_service.dart';
 import '../../../core/themes/lift_theme.dart';
 import '../../../domain/entities/app_session.dart';
 import '../../../domain/entities/app_settings.dart';
 // convention-checker:allow=cross-feature-presentation-import reason=home observes ProfileCubit (app-level singleton) for username display; data-observation pattern, not navigation
 import '../../../features/profile/application/profile_cubit.dart';
+import '../../../injection/injection_container.dart' as di;
 import '../application/home_bloc.dart';
 import '../application/muscle_visual_bloc.dart';
 import 'home_page_keys.dart';
@@ -78,6 +80,11 @@ class HomePage extends StatelessWidget {
                 return HomeContent(
                   viewData: viewData,
                   onRefresh: () async {
+                    // Screens read only the phone's copy, so pull-to-refresh
+                    // runs a real sync first. A skipped or failed sync still
+                    // reloads what is on the phone.
+                    await di.sl<SessionSyncService>().runManualRefresh();
+                    if (!context.mounted) return;
                     context.read<HomeBloc>().add(const RefreshHomeDataEvent());
                     context.read<MuscleVisualBloc>().add(
                       const RefreshVisualsEvent(),

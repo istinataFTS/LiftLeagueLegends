@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/app/app.dart';
+import 'package:fitness_tracker/core/session/session_sync_service.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_settings.dart';
@@ -16,6 +19,7 @@ import 'package:fitness_tracker/features/home/presentation/home_page.dart';
 import 'package:fitness_tracker/features/home/presentation/home_page_keys.dart';
 import 'package:fitness_tracker/features/home/presentation/widgets/period_selector_widget.dart';
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
+import 'package:fitness_tracker/injection/injection_container.dart' as di;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +35,8 @@ class MockMuscleVisualBloc
 
 class MockProfileCubit extends MockCubit<ProfileState>
     implements ProfileCubit {}
+
+class MockSessionSyncService extends Mock implements SessionSyncService {}
 
 ProfileState _authedProfileState({String displayName = 'Marin'}) =>
     ProfileState(
@@ -62,6 +68,7 @@ void main() {
   late MockHomeBloc homeBloc;
   late MockMuscleVisualBloc muscleVisualBloc;
   late MockProfileCubit profileCubit;
+  late MockSessionSyncService sessionSyncService;
 
   final DateTime now = DateTime(2026, 3, 19, 10, 0);
 
@@ -142,6 +149,26 @@ void main() {
       const Stream<MuscleVisualState>.empty(),
       initialState: loadedMuscleState,
     );
+  });
+
+  setUp(() async {
+    sessionSyncService = MockSessionSyncService();
+    when(() => sessionSyncService.runManualRefresh()).thenAnswer(
+      (_) async => const SessionSyncActionResult(
+        status: SessionSyncActionStatus.completed,
+        message: 'manual refresh completed successfully',
+      ),
+    );
+    if (di.sl.isRegistered<SessionSyncService>()) {
+      await di.sl.unregister<SessionSyncService>();
+    }
+    di.sl.registerLazySingleton<SessionSyncService>(() => sessionSyncService);
+  });
+
+  tearDown(() async {
+    if (di.sl.isRegistered<SessionSyncService>()) {
+      await di.sl.unregister<SessionSyncService>();
+    }
   });
 
   Widget buildSubject() {
@@ -352,8 +379,14 @@ void main() {
   });
 
   testWidgets(
-    'pull to refresh dispatches both refresh events from refresh list',
+    'pull to refresh syncs with the server, then dispatches both refreshes',
     (WidgetTester tester) async {
+      final Completer<SessionSyncActionResult> sync =
+          Completer<SessionSyncActionResult>();
+      when(
+        () => sessionSyncService.runManualRefresh(),
+      ).thenAnswer((_) => sync.future);
+
       await pumpAtPhoneWidth(tester, buildSubject());
 
       await tester.drag(
@@ -363,8 +396,44 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
+      verify(() => sessionSyncService.runManualRefresh()).called(1);
+      verifyNever(() => homeBloc.add(const RefreshHomeDataEvent()));
+      verifyNever(() => muscleVisualBloc.add(const RefreshVisualsEvent()));
+
+      sync.complete(
+        const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'manual refresh completed successfully',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
       verify(() => homeBloc.add(const RefreshHomeDataEvent())).called(1);
       verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
     },
   );
+
+  testWidgets('pull to refresh still reloads when the sync is skipped', (
+    WidgetTester tester,
+  ) async {
+    when(() => sessionSyncService.runManualRefresh()).thenAnswer(
+      (_) async => const SessionSyncActionResult(
+        status: SessionSyncActionStatus.skipped,
+        message: 'manual refresh skipped: sign in again to sync',
+      ),
+    );
+
+    await pumpAtPhoneWidth(tester, buildSubject());
+
+    await tester.drag(
+      find.byKey(HomePage.refreshListKey),
+      const Offset(0, 300),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    verify(() => homeBloc.add(const RefreshHomeDataEvent())).called(1);
+    verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+  });
 }

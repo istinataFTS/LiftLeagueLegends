@@ -82,7 +82,7 @@ void registerCoreModule(GetIt sl) {
   );
 
   sl.registerLazySingleton(
-    () => AuthenticatedDataSourcePreferenceResolver(appSessionRepository: sl()),
+    () => const AuthenticatedDataSourcePreferenceResolver(),
   );
 
   sl.registerLazySingleton(

@@ -26,6 +26,15 @@ abstract class ExerciseEvent extends Equatable {
 
 class LoadExercisesEvent extends ExerciseEvent {}
 
+/// Re-reads the exercise list without a loading state, so the list stays on
+/// screen. Dispatched by the app's sync-completion listener after a sync.
+/// Ignored until a first load has run and while a load is in flight; a
+/// failed read keeps what is shown. Never runs the default-exercise seeding
+/// — that belongs to [LoadExercisesEvent].
+class RefreshExercisesEvent extends ExerciseEvent {
+  const RefreshExercisesEvent();
+}
+
 class LoadExerciseByIdEvent extends ExerciseEvent {
   const LoadExerciseByIdEvent(this.id);
 
@@ -182,6 +191,7 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     required this.getMuscleFactorsForExercise,
   }) : super(ExerciseInitial()) {
     on<LoadExercisesEvent>(_onLoadExercises);
+    on<RefreshExercisesEvent>(_onRefreshExercises);
     on<LoadExerciseByIdEvent>(_onLoadExerciseById);
     on<LoadExercisesForMuscleEvent>(_onLoadExercisesForMuscle);
     on<LoadExerciseFactorsEvent>(_onLoadExerciseFactors);
@@ -263,6 +273,25 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
         }
         emit(ExercisesLoaded(exercises));
       },
+    );
+  }
+
+  Future<void> _onRefreshExercises(
+    RefreshExercisesEvent event,
+    Emitter<ExerciseState> emit,
+  ) async {
+    if (state is ExerciseInitial || state is ExerciseLoading) {
+      return;
+    }
+
+    final result = await getAllExercises();
+    result.fold(
+      (failure) => AppLogger.warning(
+        'RefreshExercisesEvent failed — ${failure.message}; '
+        'keeping the list on screen',
+        category: 'exercise_bloc',
+      ),
+      (exercises) => emit(ExercisesLoaded(exercises)),
     );
   }
 

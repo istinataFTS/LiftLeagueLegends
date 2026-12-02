@@ -203,7 +203,8 @@ All repository methods return `Either<Failure, T>` (via `dartz`). Use `Repositor
 ### Data / sync architecture
 
 - **Offline-first**: local writes are immediately committed; sync runs in the background.
-- **Source of truth**: Supabase for authenticated users (`ConflictResolutionStrategy.serverWins`).
+- **Source of truth**: Supabase for authenticated users (`ConflictResolutionStrategy.serverWins`) — it wins conflicts during sync.
+- **Screens read from the phone**: `AuthenticatedDataSourcePreferenceResolver` always returns `DataSourcePreference.localOnly`, so no screen waits on the server. Remote changes arrive through sync (launch, resume, and pull-to-refresh via `SessionSyncService.runManualRefresh`), and `SyncCompletionListener` then refreshes the blocs with refresh events that keep the current content on screen.
 - **SyncOrchestrator** (`core/sync/`) runs on `appLaunch`, `appResume`, `connectivityRestored`, `manualRefresh`, `writeThrough`, and `initialSignIn`.
 - **Initial sign-in**: triggers prepare → push → pull, ordered by FK dependency: exercises → meals → workout_sets → nutrition_logs.
 - **Post-sync hooks**: after every sync, `MuscleFactorHealHook` runs first (ensures exercise factors are present), then `MuscleStimulusRebuildHook` rebuilds derived stimulus data.

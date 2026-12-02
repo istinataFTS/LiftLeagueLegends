@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/constants/muscle_groups.dart';
+import '../../../../core/session/session_sync_service.dart';
 import '../../../../core/themes/lift_theme.dart';
 import '../../../../domain/entities/exercise.dart';
+import '../../../../injection/injection_container.dart' as di;
 import '../../application/exercise_bloc.dart';
 import '../../application/library_exercise_filters.dart';
 import '../library_strings.dart';
@@ -196,18 +198,19 @@ class _ExercisesTabState extends State<ExercisesTab> {
     );
   }
 
-  /// Reloads and completes when the bloc reaches a terminal state.
-  /// [LibraryTabScrollView] owns the timeout and the error handling.
-  Future<void> _reload(BuildContext context) {
+  /// Runs a sync with the server (screens read only the phone's copy), then
+  /// reloads, and completes when the bloc reaches a terminal state. A
+  /// skipped or failed sync still reloads. [LibraryTabScrollView] owns the
+  /// timeout and the error handling.
+  Future<void> _reload(BuildContext context) async {
     final ExerciseBloc bloc = context.read<ExerciseBloc>();
-    if (bloc.isClosed) return Future<void>.value();
+    await di.sl<SessionSyncService>().runManualRefresh();
+    if (bloc.isClosed) return;
 
     bloc.add(LoadExercisesEvent());
-    return bloc.stream
-        .firstWhere(
-          (ExerciseState s) => s is ExercisesLoaded || s is ExerciseError,
-        )
-        .then((_) {});
+    await bloc.stream.firstWhere(
+      (ExerciseState s) => s is ExercisesLoaded || s is ExerciseError,
+    );
   }
 
   Widget _buildBrowseHeader(

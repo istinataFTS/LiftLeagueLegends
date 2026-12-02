@@ -377,4 +377,88 @@ void main() {
       );
     });
   });
+
+  group('RefreshExercisesEvent', () {
+    final Exercise pullUp = Exercise(
+      id: 'ex-2',
+      name: 'Pull Up',
+      muscleGroups: const ['lats'],
+      createdAt: DateTime(2026),
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'emits only the new list (no ExerciseLoading) once a list is shown',
+      build: buildBloc,
+      seed: () => ExercisesLoaded([_exercise]),
+      setUp: () {
+        when(
+          () => mockGetAll(),
+        ).thenAnswer((_) async => Right([_exercise, pullUp]));
+      },
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => [
+        ExercisesLoaded([_exercise, pullUp]),
+      ],
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'brings the list back from a non-list state such as factors loaded',
+      build: buildBloc,
+      seed: () => const ExerciseFactorsLoaded(
+        exerciseId: 'ex-1',
+        factors: <String, double>{'chest': 1.0},
+      ),
+      setUp: () {
+        when(() => mockGetAll()).thenAnswer((_) async => Right([_exercise]));
+      },
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => [
+        ExercisesLoaded([_exercise]),
+      ],
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'keeps the shown list when the read fails',
+      build: buildBloc,
+      seed: () => ExercisesLoaded([_exercise]),
+      setUp: () {
+        when(
+          () => mockGetAll(),
+        ).thenAnswer((_) async => const Left(_dbFailure));
+      },
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => <ExerciseState>[],
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'does nothing before the first load',
+      build: buildBloc,
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => <ExerciseState>[],
+      verify: (_) => verifyNever(() => mockGetAll()),
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'does nothing while a load is in flight',
+      build: buildBloc,
+      seed: () => ExerciseLoading(),
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => <ExerciseState>[],
+      verify: (_) => verifyNever(() => mockGetAll()),
+    );
+
+    blocTest<ExerciseBloc, ExerciseState>(
+      'never seeds defaults, even when the refreshed list is empty',
+      build: buildBloc,
+      seed: () => ExercisesLoaded([_exercise]),
+      setUp: () {
+        when(
+          () => mockGetAll(),
+        ).thenAnswer((_) async => const Right(<Exercise>[]));
+      },
+      act: (bloc) => bloc.add(const RefreshExercisesEvent()),
+      expect: () => [const ExercisesLoaded(<Exercise>[])],
+      verify: (_) => verifyNever(() => mockEnsureDefaultExercises()),
+    );
+  });
 }

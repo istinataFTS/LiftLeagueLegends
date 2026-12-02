@@ -21,7 +21,9 @@ class AppSyncPolicy {
   ///
   /// - offline-first
   /// - authenticated data is user-scoped
-  /// - remote becomes authoritative after login
+  /// - remote becomes authoritative after login: it wins sync conflicts
+  ///   (`serverWins`). Screens still read the phone's copy — see
+  ///   `AuthenticatedDataSourcePreferenceResolver`.
   /// - local storage remains available for offline behavior and migration
   static const AppSyncPolicy productionDefault = AppSyncPolicy(
     offlineFirst: AppDataArchitecture.offlineFirst,
