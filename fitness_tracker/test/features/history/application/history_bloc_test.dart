@@ -325,14 +325,14 @@ void main() {
         verify(
           () => mockGetSetsByDateRange(
             startDate: DateTime(2024, 1, 1),
-            endDate: DateTime(2024, 1, 31),
+            endDate: DateTime(2024, 1, 31, 23, 59, 59, 999),
           ),
         ).called(2);
 
         verify(
           () => mockGetLogsByDateRange(
             startDate: DateTime(2024, 1, 1),
-            endDate: DateTime(2024, 1, 31),
+            endDate: DateTime(2024, 1, 31, 23, 59, 59, 999),
           ),
         ).called(2);
       },
@@ -370,6 +370,50 @@ void main() {
           (state) => state.currentMonth,
           'currentMonth',
           DateTime(2024, 2, 1),
+        ),
+      ],
+    );
+
+    blocTest<HistoryBloc, HistoryState>(
+      "includes a set logged at 21:00 on the month's last day",
+      build: () {
+        final WorkoutSet lastDayEvening = buildWorkoutSet(
+          id: 'set-last-day',
+          date: DateTime(2024, 1, 31, 21),
+          createdAt: DateTime(2024, 1, 31, 21),
+        );
+        // Mirrors the local datasource: both bounds are inclusive and are
+        // compared against the set's full timestamp.
+        when(
+          () => mockGetSetsByDateRange(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+          ),
+        ).thenAnswer((Invocation invocation) async {
+          final DateTime start =
+              invocation.namedArguments[#startDate] as DateTime;
+          final DateTime end = invocation.namedArguments[#endDate] as DateTime;
+          return Right<Failure, List<WorkoutSet>>(
+            <WorkoutSet>[lastDayEvening]
+                .where((s) => !s.date.isBefore(start) && !s.date.isAfter(end))
+                .toList(),
+          );
+        });
+        when(
+          () => mockGetLogsByDateRange(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+          ),
+        ).thenAnswer((_) async => const Right(<NutritionLog>[]));
+        return bloc;
+      },
+      act: (bloc) => bloc.add(LoadMonthSetsEvent(january)),
+      expect: () => <Matcher>[
+        isA<HistoryLoading>(),
+        isA<HistoryLoaded>().having(
+          (state) => state.monthSets[DateTime(2024, 1, 31)]?.length,
+          'sets on Jan 31',
+          1,
         ),
       ],
     );

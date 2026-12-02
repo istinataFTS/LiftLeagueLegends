@@ -43,7 +43,7 @@ void registerWorkoutModule(GetIt sl) {
     () => GetAllWorkoutSets(sl(), sourcePreferenceResolver: sl()),
   );
   sl.registerLazySingleton(
-    () => GetWeeklySets(sl(), sourcePreferenceResolver: sl()),
+    () => GetWeeklySets(sl(), sourcePreferenceResolver: sl(), clock: sl()),
   );
   sl.registerLazySingleton(() => GetExercisePersonalRecord(sl()));
   sl.registerLazySingleton(

@@ -627,6 +627,37 @@ void main() {
       },
     );
 
+    test(
+      'remoteThenLocal day window ends at the last millisecond of the day',
+      () async {
+        when(() => remoteDataSource.isConfigured).thenReturn(true);
+        when(
+          () => localDataSource.getLogsByDate(targetDate),
+        ).thenAnswer((_) async => const <NutritionLogModel>[]);
+        when(
+          () => remoteDataSource.fetchByDateRange(
+            startDate: any(named: 'startDate'),
+            endDate: any(named: 'endDate'),
+          ),
+        ).thenAnswer((_) async => const <NutritionLog>[]);
+        when(
+          () => localDataSource.mergeRemoteLogs(any()),
+        ).thenAnswer((_) async {});
+
+        await repository.getLogsByDate(
+          targetDate,
+          sourcePreference: DataSourcePreference.remoteThenLocal,
+        );
+
+        verify(
+          () => remoteDataSource.fetchByDateRange(
+            startDate: DateTime(2026, 3, 21),
+            endDate: DateTime(2026, 3, 21, 23, 59, 59, 999),
+          ),
+        ).called(1);
+      },
+    );
+
     test('falls back to local getLogsByDate when remote throws', () async {
       final List<NutritionLogModel> localLogs = <NutritionLogModel>[
         buildLogModel(id: '1', loggedAt: targetDate),
