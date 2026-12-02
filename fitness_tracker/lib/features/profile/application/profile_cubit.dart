@@ -246,6 +246,12 @@ class ProfileCubit extends Cubit<ProfileState> {
     }
   }
 
+  /// How many local changes haven't reached the server. The profile page
+  /// asks before signing out when this is above zero, because sign-out
+  /// deletes them.
+  Future<int> countUnsyncedChanges() =>
+      _sessionSyncService.countUnsyncedChanges();
+
   /// Saves [updated] to the remote and refreshes the in-state profile on success.
   Future<void> updateProfile(UserProfile updated) async {
     emit(state.copyWith(isLoading: true, clearErrorMessage: true));

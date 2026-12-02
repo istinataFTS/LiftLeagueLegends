@@ -63,6 +63,9 @@ class InMemoryPendingSyncDeleteLocalDataSource
     removedIds.clear();
     attemptedIds.clear();
   }
+
+  @override
+  Future<int> countAll() async => operations.length;
 }
 
 class TestEntitySyncCoordinator

@@ -702,4 +702,16 @@ void main() {
       },
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // countUnsyncedChanges
+  // ---------------------------------------------------------------------------
+  test('countUnsyncedChanges delegates to the session sync service', () async {
+    when(
+      () => mockSyncService.countUnsyncedChanges(),
+    ).thenAnswer((_) async => 3);
+
+    expect(await sut.countUnsyncedChanges(), 3);
+    verify(() => mockSyncService.countUnsyncedChanges()).called(1);
+  });
 }
