@@ -331,6 +331,99 @@ void main() {
       );
     });
 
+    group('keeps the exercise list across non-list states', () {
+      final Exercise squat = Exercise(
+        id: 'ex-2',
+        name: 'Squat',
+        muscleGroups: const ['quads'],
+        createdAt: DateTime(2026),
+      );
+
+      test('every state exposes an empty list before the first load', () {
+        expect(ExerciseInitial().exercises, isEmpty);
+        expect(ExerciseLoading().exercises, isEmpty);
+        expect(const ExerciseError('db error').exercises, isEmpty);
+      });
+
+      blocTest<ExerciseBloc, ExerciseState>(
+        'a refresh emits Loading carrying the list already on screen',
+        build: buildBloc,
+        seed: () => ExercisesLoaded([_exercise]),
+        setUp: () {
+          when(
+            () => mockGetAll(),
+          ).thenAnswer((_) async => Right([_exercise, squat]));
+        },
+        act: (bloc) => bloc.add(LoadExercisesEvent()),
+        expect: () => [
+          ExerciseLoading(exercises: [_exercise]),
+          ExercisesLoaded([_exercise, squat]),
+        ],
+      );
+
+      blocTest<ExerciseBloc, ExerciseState>(
+        'ExerciseFactorsLoaded carries the list already on screen',
+        build: buildBloc,
+        seed: () => ExercisesLoaded([_exercise]),
+        setUp: () {
+          when(() => mockGetFactors('ex-1')).thenAnswer(
+            (_) async => Right([
+              MuscleFactor(
+                id: 'f-1',
+                exerciseId: 'ex-1',
+                muscleGroup: 'chest',
+                factor: 0.8,
+              ),
+            ]),
+          );
+        },
+        act: (bloc) => bloc.add(const LoadExerciseFactorsEvent('ex-1')),
+        expect: () => [
+          ExerciseFactorsLoaded(
+            exerciseId: 'ex-1',
+            factors: const <String, double>{'chest': 0.8},
+            exercises: [_exercise],
+          ),
+        ],
+      );
+
+      blocTest<ExerciseBloc, ExerciseState>(
+        'an add keeps the list through OperationSuccess and the reload',
+        build: buildBloc,
+        seed: () => ExercisesLoaded([_exercise]),
+        setUp: () {
+          when(() => mockAdd(squat)).thenAnswer((_) async => const Right(null));
+          when(
+            () => mockGetAll(),
+          ).thenAnswer((_) async => Right([_exercise, squat]));
+        },
+        act: (bloc) => bloc.add(AddExerciseEvent(squat)),
+        expect: () => [
+          ExerciseOperationSuccess(
+            'Exercise added successfully',
+            exercises: [_exercise],
+          ),
+          ExerciseLoading(exercises: [_exercise]),
+          ExercisesLoaded([_exercise, squat]),
+        ],
+      );
+
+      blocTest<ExerciseBloc, ExerciseState>(
+        'a failed delete reports the error and keeps the list',
+        build: buildBloc,
+        seed: () => ExercisesLoaded([_exercise]),
+        setUp: () {
+          when(
+            () => mockDelete('ex-1'),
+          ).thenAnswer((_) async => const Left(_dbFailure));
+        },
+        act: (bloc) => bloc.add(const DeleteExerciseEvent('ex-1')),
+        expect: () => [
+          ExerciseError('db error', exercises: [_exercise]),
+        ],
+      );
+    });
+
     group('LoadExerciseFactorsEvent', () {
       final factors = [
         MuscleFactor(

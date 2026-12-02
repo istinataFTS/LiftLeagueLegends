@@ -186,6 +186,31 @@ void main() {
       verify(() => exerciseBloc.add(LoadExercisesEvent())).called(1);
     });
 
+    testWidgets('a Library reload in flight keeps the picker', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(exerciseState: ExerciseLoading(exercises: exercises)),
+      );
+      await tester.pump();
+
+      expect(find.text(AppStrings.selectExercise), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a Library save result keeps the picker', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(
+          exerciseState: ExerciseOperationSuccess(
+            'Exercise added successfully',
+            exercises: exercises,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.selectExercise), findsOneWidget);
+      expect(find.text(AppStrings.noExercisesAvailable), findsNothing);
+    });
+
     testWidgets('selecting an exercise dispatches insight event', (
       tester,
     ) async {

@@ -171,6 +171,40 @@ void main() {
       });
     });
 
+    group('keeps the list while the bloc is busy', () {
+      testWidgets('a refresh in flight keeps the list instead of a spinner', (
+        WidgetTester tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final bloc = _makeBloc(mockGetAll: mockGetAll);
+
+        await tester.pumpWidget(_buildHarness(bloc));
+        bloc.emit(ExerciseLoading(exercises: [_exercise]));
+        await tester.pump();
+
+        expect(find.text(_exercise.name), findsOneWidget);
+        expect(find.byKey(ExercisesTab.loadingIndicatorKey), findsNothing);
+      });
+
+      testWidgets('a failed save keeps the list instead of the error page', (
+        WidgetTester tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final bloc = _makeBloc(mockGetAll: mockGetAll);
+
+        await tester.pumpWidget(_buildHarness(bloc));
+        bloc.emit(ExerciseError('db error', exercises: [_exercise]));
+        await tester.pump();
+
+        expect(find.text(_exercise.name), findsOneWidget);
+        expect(find.byKey(ExercisesTab.retryButtonKey), findsNothing);
+      });
+    });
+
     group('pull-to-refresh', () {
       testWidgets('syncs with the server, then reloads the list', (
         WidgetTester tester,

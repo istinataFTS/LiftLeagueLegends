@@ -492,6 +492,42 @@ void main() {
   );
 
   testWidgets(
+    're-entering Library does NOT re-dispatch when a non-list state carries '
+    'exercises',
+    (WidgetTester tester) async {
+      final exercise = Exercise(
+        id: 'ex-1',
+        name: 'Bench Press',
+        muscleGroups: const <String>['chest'],
+        createdAt: DateTime(2026),
+      );
+      final ExerciseFactorsLoaded factorsLoaded = ExerciseFactorsLoaded(
+        exerciseId: 'ex-1',
+        factors: const <String, double>{'chest': 1.0},
+        exercises: [exercise],
+      );
+      when(() => exerciseBloc.state).thenReturn(factorsLoaded);
+      whenListen<ExerciseState>(
+        exerciseBloc,
+        const Stream<ExerciseState>.empty(),
+        initialState: factorsLoaded,
+      );
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+      await tester.tap(find.text('HOME'));
+      await tester.pump();
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+
+      verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
+    },
+  );
+
+  testWidgets(
     're-entering Library does NOT re-dispatch while a load is in flight',
     (WidgetTester tester) async {
       when(() => exerciseBloc.state).thenReturn(ExerciseLoading());

@@ -137,20 +137,22 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
       builder: (BuildContext context, WorkoutState workoutState) {
         return BlocBuilder<ExerciseBloc, ExerciseState>(
           builder: (BuildContext context, ExerciseState exerciseState) {
-            if (exerciseState is ExerciseInitial ||
-                exerciseState is ExerciseLoading) {
+            // Every ExerciseState carries the last loaded list, so a Library
+            // reload or save never blanks the picker. The spinner and the
+            // error state are only for when there is no list yet.
+            final List<Exercise> exercises = exerciseState.exercises;
+
+            if (exercises.isEmpty &&
+                (exerciseState is ExerciseInitial ||
+                    exerciseState is ExerciseLoading)) {
               return const Center(
                 child: CircularProgressIndicator(color: LiftColors.actionTint),
               );
             }
 
-            if (exerciseState is ExerciseError) {
+            if (exercises.isEmpty && exerciseState is ExerciseError) {
               return _buildErrorState(context, exerciseState.message);
             }
-
-            final List<Exercise> exercises = exerciseState is ExercisesLoaded
-                ? exerciseState.exercises
-                : <Exercise>[];
 
             if (exercises.isEmpty) {
               return _buildEmptyExercisesState(context);

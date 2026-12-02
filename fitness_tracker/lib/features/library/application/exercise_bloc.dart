@@ -109,17 +109,34 @@ class DeleteExerciseEvent extends ExerciseEvent {
 abstract class ExerciseState extends Equatable {
   const ExerciseState();
 
+  /// The most recently loaded exercise list. Every state carries it, so the
+  /// screens that only need the list (Log's picker, History's exercise names,
+  /// the Library list) keep showing it while the bloc is reloading, has
+  /// loaded one exercise's factors, or reports an operation result. Empty
+  /// until the first successful load.
+  List<Exercise> get exercises => const <Exercise>[];
+
   @override
   List<Object?> get props => <Object?>[];
 }
 
 class ExerciseInitial extends ExerciseState {}
 
-class ExerciseLoading extends ExerciseState {}
+class ExerciseLoading extends ExerciseState {
+  const ExerciseLoading({this.exercises = const <Exercise>[]});
+
+  /// The list already on screen; empty on the very first load.
+  @override
+  final List<Exercise> exercises;
+
+  @override
+  List<Object?> get props => <Object?>[exercises];
+}
 
 class ExercisesLoaded extends ExerciseState {
   const ExercisesLoaded(this.exercises);
 
+  @override
   final List<Exercise> exercises;
 
   @override
@@ -127,24 +144,27 @@ class ExercisesLoaded extends ExerciseState {
 }
 
 class ExerciseLoaded extends ExerciseState {
-  const ExerciseLoaded(this.exercise);
+  const ExerciseLoaded(this.exercise, {this.exercises = const <Exercise>[]});
 
   final Exercise exercise;
 
   @override
-  List<Object?> get props => <Object?>[exercise];
+  final List<Exercise> exercises;
+
+  @override
+  List<Object?> get props => <Object?>[exercise, exercises];
 }
 
 /// Emitted in response to [LoadExerciseFactorsEvent].
 ///
-/// Intentionally a separate state from [ExercisesLoaded] so the exercises list
-/// can remain visible while the dialog populates its sliders.  The exercises
-/// tab caches the last-loaded exercise list and uses it as a fallback when
-/// this state is active.
+/// Intentionally a separate state from [ExercisesLoaded]; it carries the
+/// current [exercises] so the list stays visible while the dialog populates
+/// its sliders.
 class ExerciseFactorsLoaded extends ExerciseState {
   const ExerciseFactorsLoaded({
     required this.exerciseId,
     required this.factors,
+    this.exercises = const <Exercise>[],
   });
 
   final String exerciseId;
@@ -154,25 +174,37 @@ class ExerciseFactorsLoaded extends ExerciseState {
   final Map<String, double> factors;
 
   @override
-  List<Object?> get props => <Object?>[exerciseId, factors];
+  final List<Exercise> exercises;
+
+  @override
+  List<Object?> get props => <Object?>[exerciseId, factors, exercises];
 }
 
 class ExerciseError extends ExerciseState {
-  const ExerciseError(this.message);
+  const ExerciseError(this.message, {this.exercises = const <Exercise>[]});
 
   final String message;
 
   @override
-  List<Object?> get props => <Object?>[message];
+  final List<Exercise> exercises;
+
+  @override
+  List<Object?> get props => <Object?>[message, exercises];
 }
 
 class ExerciseOperationSuccess extends ExerciseState {
-  const ExerciseOperationSuccess(this.message);
+  const ExerciseOperationSuccess(
+    this.message, {
+    this.exercises = const <Exercise>[],
+  });
 
   final String message;
 
   @override
-  List<Object?> get props => <Object?>[message];
+  final List<Exercise> exercises;
+
+  @override
+  List<Object?> get props => <Object?>[message, exercises];
 }
 
 // ---------------------------------------------------------------------------
@@ -218,13 +250,13 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     LoadExercisesEvent event,
     Emitter<ExerciseState> emit,
   ) async {
-    emit(ExerciseLoading());
+    emit(ExerciseLoading(exercises: state.exercises));
     final result = await getAllExercises();
 
     await result.fold(
       (failure) async {
         _logFailure('LoadExercisesEvent', failure);
-        emit(ExerciseError(failure.message));
+        emit(ExerciseError(failure.message, exercises: state.exercises));
       },
       (exercises) async {
         // If the user has no exercises and we haven't seeded yet this session,
@@ -245,7 +277,7 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
           reloadResult.fold(
             (failure) {
               _logFailure('LoadExercisesEvent (post-seed reload)', failure);
-              emit(ExerciseError(failure.message));
+              emit(ExerciseError(failure.message, exercises: state.exercises));
             },
             (seeded) {
               AppLogger.info(
@@ -299,12 +331,12 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     LoadExerciseByIdEvent event,
     Emitter<ExerciseState> emit,
   ) async {
-    emit(ExerciseLoading());
+    emit(ExerciseLoading(exercises: state.exercises));
     final result = await getExerciseById(event.id);
     result.fold(
       (failure) {
         _logFailure('LoadExerciseByIdEvent(${event.id})', failure);
-        emit(ExerciseError(failure.message));
+        emit(ExerciseError(failure.message, exercises: state.exercises));
       },
       (exercise) {
         if (exercise == null) {
@@ -312,9 +344,9 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
             'LoadExerciseByIdEvent(${event.id}): exercise not found',
             category: 'exercise_bloc',
           );
-          emit(const ExerciseError('Exercise not found'));
+          emit(ExerciseError('Exercise not found', exercises: state.exercises));
         } else {
-          emit(ExerciseLoaded(exercise));
+          emit(ExerciseLoaded(exercise, exercises: state.exercises));
         }
       },
     );
@@ -324,11 +356,11 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     LoadExercisesForMuscleEvent event,
     Emitter<ExerciseState> emit,
   ) async {
-    emit(ExerciseLoading());
+    emit(ExerciseLoading(exercises: state.exercises));
     final result = await getExercisesForMuscle(event.muscleGroup);
     result.fold((failure) {
       _logFailure('LoadExercisesForMuscleEvent(${event.muscleGroup})', failure);
-      emit(ExerciseError(failure.message));
+      emit(ExerciseError(failure.message, exercises: state.exercises));
     }, (exercises) => emit(ExercisesLoaded(exercises)));
   }
 
@@ -357,6 +389,7 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
           ExerciseFactorsLoaded(
             exerciseId: event.exerciseId,
             factors: factorMap,
+            exercises: state.exercises,
           ),
         );
       },
@@ -374,10 +407,15 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     await result.fold(
       (failure) async {
         _logFailure('AddExerciseEvent(${event.exercise.name})', failure);
-        emit(ExerciseError(failure.message));
+        emit(ExerciseError(failure.message, exercises: state.exercises));
       },
       (_) async {
-        emit(const ExerciseOperationSuccess('Exercise added successfully'));
+        emit(
+          ExerciseOperationSuccess(
+            'Exercise added successfully',
+            exercises: state.exercises,
+          ),
+        );
         add(LoadExercisesEvent());
       },
     );
@@ -394,10 +432,15 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     await result.fold(
       (failure) async {
         _logFailure('UpdateExerciseEvent(${event.exercise.name})', failure);
-        emit(ExerciseError(failure.message));
+        emit(ExerciseError(failure.message, exercises: state.exercises));
       },
       (_) async {
-        emit(const ExerciseOperationSuccess('Exercise updated successfully'));
+        emit(
+          ExerciseOperationSuccess(
+            'Exercise updated successfully',
+            exercises: state.exercises,
+          ),
+        );
         add(LoadExercisesEvent());
       },
     );
@@ -411,10 +454,15 @@ class ExerciseBloc extends Bloc<ExerciseEvent, ExerciseState> {
     await result.fold(
       (failure) async {
         _logFailure('DeleteExerciseEvent(${event.id})', failure);
-        emit(ExerciseError(failure.message));
+        emit(ExerciseError(failure.message, exercises: state.exercises));
       },
       (_) async {
-        emit(const ExerciseOperationSuccess('Exercise deleted successfully'));
+        emit(
+          ExerciseOperationSuccess(
+            'Exercise deleted successfully',
+            exercises: state.exercises,
+          ),
+        );
         add(LoadExercisesEvent());
       },
     );

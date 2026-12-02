@@ -85,11 +85,6 @@ class _ExercisesTabState extends State<ExercisesTab> {
   String _searchQuery = '';
   String? _selectedMuscleFilter;
 
-  /// Caches the last-loaded exercise list so the tab remains visible when the
-  /// bloc emits [ExerciseFactorsLoaded] (which is not an [ExercisesLoaded]
-  /// state and would otherwise clear the list).
-  List<Exercise> _cachedExercises = const <Exercise>[];
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -117,12 +112,12 @@ class _ExercisesTabState extends State<ExercisesTab> {
         }
       },
       builder: (BuildContext context, ExerciseState state) {
-        // Keep the cache fresh whenever exercises are loaded.
-        if (state is ExercisesLoaded) {
-          _cachedExercises = state.exercises;
-        }
+        // Every ExerciseState carries the last loaded list, so a refresh, a
+        // save result or a factors load keeps the list on screen. The
+        // spinner and the error page are only for when there is no list yet.
+        final List<Exercise> exercises = state.exercises;
 
-        if (state is ExerciseLoading) {
+        if (state is ExerciseLoading && exercises.isEmpty) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -138,7 +133,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
           );
         }
 
-        if (state is ExerciseError) {
+        if (state is ExerciseError && exercises.isEmpty) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -148,14 +143,14 @@ class _ExercisesTabState extends State<ExercisesTab> {
         }
 
         final List<Exercise> filteredExercises = LibraryExerciseFilters.apply(
-          exercises: _cachedExercises,
+          exercises: exercises,
           query: _searchQuery,
           selectedMuscle: _selectedMuscleFilter,
         );
 
         final LibraryExercisePageViewData viewData =
             LibraryExerciseViewDataMapper.map(
-              allExercises: _cachedExercises,
+              allExercises: exercises,
               filteredExercises: filteredExercises,
               searchQuery: _searchQuery,
               selectedMuscle: _selectedMuscleFilter,

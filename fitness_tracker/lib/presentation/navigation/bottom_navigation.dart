@@ -186,15 +186,17 @@ class _BottomNavigationState extends State<BottomNavigation>
   }
 
   /// Dispatches [LoadExercisesEvent] unless the bloc already holds a healthy
-  /// (non-empty) loaded state. Guarding on state rather than a one-shot bool
-  /// means a transient empty or error result is re-queried on the next tab
-  /// entry without requiring an app restart.
+  /// (non-empty, non-error) state. Every [ExerciseState] carries the last
+  /// loaded list, so a factors load or a save result counts as healthy.
+  /// Guarding on state rather than a one-shot bool means a transient empty
+  /// or error result is re-queried on the next tab entry without requiring
+  /// an app restart.
   void _ensureExerciseDataLoaded() {
     final state = context.read<ExerciseBloc>().state;
     if (state is ExerciseLoading) {
       return;
     }
-    if (state is ExercisesLoaded && state.exercises.isNotEmpty) {
+    if (state is! ExerciseError && state.exercises.isNotEmpty) {
       return;
     }
     context.read<ExerciseBloc>().add(LoadExercisesEvent());

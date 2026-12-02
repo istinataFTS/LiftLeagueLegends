@@ -121,4 +121,66 @@ void main() {
     verify(() => mockGetAll()).called(1);
     expect(find.text(_meal.name), findsOneWidget);
   });
+
+  Future<MealBloc> pumpLoaded(WidgetTester tester) async {
+    final MealBloc bloc = makeBloc();
+    addTearDown(bloc.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlocProvider<MealBloc>.value(
+            value: bloc,
+            child: const MealsTab(),
+          ),
+        ),
+      ),
+    );
+    bloc.emit(MealsLoaded(<Meal>[_meal]));
+    await tester.pump();
+    return bloc;
+  }
+
+  testWidgets('a reload keeps the list instead of a spinner', (
+    WidgetTester tester,
+  ) async {
+    final MealBloc bloc = await pumpLoaded(tester);
+
+    bloc.emit(MealLoading());
+    await tester.pump();
+
+    expect(find.text(_meal.name), findsOneWidget);
+    expect(find.byKey(MealsTab.loadingIndicatorKey), findsNothing);
+  });
+
+  testWidgets('a failed reload keeps the list instead of the error page', (
+    WidgetTester tester,
+  ) async {
+    final MealBloc bloc = await pumpLoaded(tester);
+
+    bloc.emit(const MealError('db error'));
+    await tester.pump();
+
+    expect(find.text(_meal.name), findsOneWidget);
+  });
+
+  testWidgets('the first load still shows the spinner', (
+    WidgetTester tester,
+  ) async {
+    final MealBloc bloc = makeBloc();
+    addTearDown(bloc.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlocProvider<MealBloc>.value(
+            value: bloc,
+            child: const MealsTab(),
+          ),
+        ),
+      ),
+    );
+    bloc.emit(MealLoading());
+    await tester.pump();
+
+    expect(find.byKey(MealsTab.loadingIndicatorKey), findsOneWidget);
+  });
 }
