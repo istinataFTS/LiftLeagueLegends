@@ -58,6 +58,14 @@ abstract class MuscleStimulusRepository {
     DateTime? endDate,
   });
 
+  /// Sum of [daily_volume] per muscle group owned by the current user,
+  /// optionally constrained to [[startDate], [endDate]] inclusive. One query
+  /// covers every muscle; a muscle with no rows is absent from the map.
+  Future<Either<Failure, Map<String, double>>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  });
+
   /// Delete stimulus records older than [date].
   Future<Either<Failure, void>> deleteOlderThan(DateTime date);
 

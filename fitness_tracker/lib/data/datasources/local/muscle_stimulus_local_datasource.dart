@@ -59,6 +59,15 @@ abstract class MuscleStimulusLocalDataSource {
     DateTime? endDate,
   });
 
+  /// Sum of [DatabaseTables.stimulusDailyVolume] per muscle group for the
+  /// current user, optionally constrained to [[startDate], [endDate]]
+  /// inclusive (YYYY-MM-DD comparison). One `GROUP BY` query covers every
+  /// muscle; a muscle with no rows is absent from the map.
+  Future<Map<String, double>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  });
+
   /// Delete stimulus records older than [date] for the current user.
   Future<void> deleteOlderThan(DateTime date);
 
@@ -334,6 +343,52 @@ class MuscleStimulusLocalDataSourceImpl extends UserScopedLocalDatasource
       return v == null ? 0.0 : (v as num).toDouble();
     } catch (e) {
       throw CacheDatabaseException('Failed to get total volume: $e');
+    }
+  }
+
+  @override
+  Future<Map<String, double>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    try {
+      final ownerId = await this.ownerId();
+      final db = await databaseHelper.database;
+
+      final bounds = <String>[];
+      final boundArgs = <Object?>[];
+      if (startDate != null) {
+        bounds.add('${DatabaseTables.stimulusDate} >= ?');
+        boundArgs.add(MuscleStimulusModel.formatDateForDb(startDate));
+      }
+      if (endDate != null) {
+        bounds.add('${DatabaseTables.stimulusDate} <= ?');
+        boundArgs.add(MuscleStimulusModel.formatDateForDb(endDate));
+      }
+      final f = whereOwned(
+        ownerId: ownerId,
+        extra: bounds.isEmpty ? null : bounds.join(' AND '),
+        extraArgs: boundArgs,
+      );
+
+      final rows = await db.query(
+        DatabaseTables.muscleStimulus,
+        columns: <String>[
+          DatabaseTables.stimulusMuscleGroup,
+          'SUM(${DatabaseTables.stimulusDailyVolume}) AS total',
+        ],
+        where: f.where,
+        whereArgs: f.whereArgs,
+        groupBy: DatabaseTables.stimulusMuscleGroup,
+      );
+
+      return <String, double>{
+        for (final row in rows)
+          row[DatabaseTables.stimulusMuscleGroup]! as String:
+              (row['total'] as num?)?.toDouble() ?? 0.0,
+      };
+    } catch (e) {
+      throw CacheDatabaseException('Failed to get total volume by muscle: $e');
     }
   }
 

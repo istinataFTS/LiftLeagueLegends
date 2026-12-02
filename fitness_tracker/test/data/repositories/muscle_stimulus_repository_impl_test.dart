@@ -202,6 +202,36 @@ void main() {
       });
     });
 
+    group('getTotalVolumeByMuscle', () {
+      test('returns the per-muscle totals from the datasource', () async {
+        when(
+          () => mockDataSource.getTotalVolumeByMuscle(
+            startDate: _date,
+            endDate: _date,
+          ),
+        ).thenAnswer((_) async => <String, double>{'chest': 120.0});
+
+        final result = await repository.getTotalVolumeByMuscle(
+          startDate: _date,
+          endDate: _date,
+        );
+
+        expect(result.isRight(), isTrue);
+        expect((result as Right).value, <String, double>{'chest': 120.0});
+      });
+
+      test('returns DatabaseFailure on exception', () async {
+        when(
+          () => mockDataSource.getTotalVolumeByMuscle(),
+        ).thenThrow(_dbException);
+
+        final result = await repository.getTotalVolumeByMuscle();
+
+        expect(result.isLeft(), isTrue);
+        expect((result as Left).value, isA<DatabaseFailure>());
+      });
+    });
+
     group('upsertStimulus', () {
       test('converts entity to model and delegates to datasource', () async {
         when(

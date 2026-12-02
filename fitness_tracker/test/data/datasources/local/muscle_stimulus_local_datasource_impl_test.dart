@@ -517,6 +517,98 @@ void main() {
     updatedAt: date,
   );
 
+  group('getTotalVolumeByMuscle', () {
+    test('sums daily_volume per muscle for the current user only', () async {
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-chest-1',
+          ownerUserId: userA,
+          date: baseDate,
+          dailyVolume: 1000.0,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-chest-2',
+          ownerUserId: userA,
+          date: yesterday,
+          dailyVolume: 500.0,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-lats',
+          ownerUserId: userA,
+          muscleGroup: 'lats',
+          date: baseDate,
+          dailyVolume: 300.0,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'b-chest',
+          ownerUserId: userB,
+          date: baseDate,
+          dailyVolume: 9999.0,
+        ),
+      );
+
+      final totals = await dataSource.getTotalVolumeByMuscle();
+
+      expect(totals, <String, double>{'mid-chest': 1500.0, 'lats': 300.0});
+    });
+
+    test('startDate and endDate bounds are inclusive', () async {
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-base',
+          ownerUserId: userA,
+          date: baseDate,
+          dailyVolume: 800.0,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-yest',
+          ownerUserId: userA,
+          date: yesterday,
+          dailyVolume: 200.0,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'a-old',
+          ownerUserId: userA,
+          date: twoDaysAgo,
+          dailyVolume: 100.0,
+        ),
+      );
+
+      // Window [yesterday, baseDate] → 200 + 800; twoDaysAgo is outside.
+      final totals = await dataSource.getTotalVolumeByMuscle(
+        startDate: yesterday,
+        endDate: baseDate,
+      );
+
+      expect(totals, <String, double>{'mid-chest': 1000.0});
+    });
+
+    test('returns an empty map when the user has no rows', () async {
+      await dataSource.upsertStimulus(
+        buildStimulusWithVolume(
+          id: 'b-chest',
+          ownerUserId: userB,
+          date: baseDate,
+          dailyVolume: 9999.0,
+        ),
+      );
+
+      final totals = await dataSource.getTotalVolumeByMuscle();
+
+      expect(totals, isEmpty);
+    });
+  });
+
   group('getTotalVolumeForMuscle', () {
     test('sums daily_volume for the current user, no window', () async {
       await dataSource.upsertStimulus(

@@ -168,6 +168,12 @@ class FakeMuscleStimulusRepository implements MuscleStimulusRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<Either<Failure, Map<String, double>>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) => throw UnimplementedError();
+
+  @override
   Future<Either<Failure, void>> deleteOlderThan(DateTime date) =>
       throw UnimplementedError();
 

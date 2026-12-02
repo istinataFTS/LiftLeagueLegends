@@ -119,6 +119,19 @@ class MuscleStimulusRepositoryImpl implements MuscleStimulusRepository {
   }
 
   @override
+  Future<Either<Failure, Map<String, double>>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    return RepositoryGuard.run(() async {
+      return localDataSource.getTotalVolumeByMuscle(
+        startDate: startDate,
+        endDate: endDate,
+      );
+    });
+  }
+
+  @override
   Future<Either<Failure, void>> deleteOlderThan(DateTime date) {
     return RepositoryGuard.run(() async {
       await localDataSource.deleteOlderThan(date);
