@@ -173,6 +173,7 @@ class AppSessionRepositoryImpl implements AppSessionRepository {
   Future<Either<Failure, void>> clearSession() {
     return _writeThenInvalidate(() async {
       await localDataSource.delete(_userKey);
+      await localDataSource.delete(AppMetadataKeys.cachedUserProfile);
       await localDataSource.delete(_requiresInitialMigrationKey);
       await localDataSource.delete(_lastCloudSyncAtKey);
       await localDataSource.delete(AppMetadataKeys.currentAuthenticatedUserId);

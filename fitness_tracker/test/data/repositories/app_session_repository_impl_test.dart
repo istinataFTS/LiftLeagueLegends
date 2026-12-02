@@ -335,6 +335,9 @@ void main() {
 
         expect(result.isRight(), isTrue);
         verifyNever(() => authRemoteDataSource.signOut());
+        verify(
+          () => localDataSource.delete(AppMetadataKeys.cachedUserProfile),
+        ).called(1);
         verify(() => localDataSource.delete('session.user')).called(1);
         verify(
           () => localDataSource.delete(

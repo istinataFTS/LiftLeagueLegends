@@ -15,4 +15,8 @@ class AppMetadataKeys {
 
   static const String initialCloudMigrationCompletedAt =
       'initial_cloud_migration_completed_at';
+
+  /// The signed-in user's own profile, as last read from or saved to the
+  /// server. Lets the profile render offline. Deleted on sign-out.
+  static const String cachedUserProfile = 'session.user_profile';
 }
