@@ -28,6 +28,11 @@ class RemoteSyncAvailability {
     required this.networkStatusService,
   });
 
+  /// Reason given when the server login is gone
+  /// ([AppSession.needsReauthentication]). Checked before the network
+  /// probe, so no push or pull ever runs with only the anon key.
+  static const String reauthenticationRequiredReason = 'sign in again to sync';
+
   Future<RemoteSyncAvailabilityDecision> evaluate({
     required AppSession session,
     required SyncTrigger trigger,
@@ -35,6 +40,12 @@ class RemoteSyncAvailability {
     if (!runtimePolicy.isRemoteSyncConfigured) {
       return const RemoteSyncAvailabilityDecision.denied(
         'remote backend not configured',
+      );
+    }
+
+    if (session.needsReauthentication) {
+      return const RemoteSyncAvailabilityDecision.denied(
+        reauthenticationRequiredReason,
       );
     }
 

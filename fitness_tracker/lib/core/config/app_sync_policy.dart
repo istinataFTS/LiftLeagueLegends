@@ -32,6 +32,7 @@ class AppSyncPolicy {
     syncTriggers: <SyncTrigger>[
       SyncTrigger.appLaunch,
       SyncTrigger.appResume,
+      SyncTrigger.connectivityRestored,
       SyncTrigger.manualRefresh,
       SyncTrigger.writeThrough,
       SyncTrigger.initialSignIn,
