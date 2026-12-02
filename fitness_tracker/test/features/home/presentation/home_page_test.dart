@@ -341,6 +341,43 @@ void main() {
     expect(find.byKey(PeriodSelectorWidget.dropdownKey), findsOneWidget);
   });
 
+  testWidgets('a reload keeps the last figure instead of the spinner', (
+    WidgetTester tester,
+  ) async {
+    final MuscleVisualLoading reloading = MuscleVisualLoading(
+      TimePeriod.month,
+      mode: MuscleMapMode.volume,
+      previousMuscleData: <String, MuscleVisualData>{
+        'chest': MuscleVisualData(
+          muscleGroup: 'chest',
+          totalStimulus: 12,
+          threshold: 6,
+          visualIntensity: 1.0,
+          bucket: MuscleVisualBucket.maximum,
+          coverageState: MuscleVisualCoverageState.full,
+          aggregationMode: MuscleVisualAggregationMode.rollingWeeklyLoad,
+          visibleSurfaces: const <MuscleVisualSurface>{
+            MuscleVisualSurface.front,
+          },
+          overflowAmount: 6,
+          hasTrained: true,
+        ),
+      },
+    );
+
+    when(() => muscleVisualBloc.state).thenReturn(reloading);
+    whenListen<MuscleVisualState>(
+      muscleVisualBloc,
+      const Stream<MuscleVisualState>.empty(),
+      initialState: reloading,
+    );
+
+    await pumpAtPhoneWidth(tester, buildSubject());
+
+    expect(find.byKey(HomePage.progressLoadingIndicatorKey), findsNothing);
+    expect(find.byKey(HomePage.progressCardKey), findsOneWidget);
+  });
+
   testWidgets('month period renders progress card cleanly', (
     WidgetTester tester,
   ) async {

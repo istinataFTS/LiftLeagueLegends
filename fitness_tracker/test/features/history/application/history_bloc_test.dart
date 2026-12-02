@@ -338,6 +338,42 @@ void main() {
       },
     );
 
+    blocTest<HistoryBloc, HistoryState>(
+      'changing month keeps the current month on screen until the new one is ready',
+      build: () {
+        stubMonthLoadSuccess(
+          sets: <WorkoutSet>[
+            buildWorkoutSet(
+              id: 'set-1',
+              date: firstActivityDate,
+              createdAt: firstActivityDate.add(const Duration(hours: 2)),
+            ),
+          ],
+        );
+        return bloc;
+      },
+      act: (bloc) async {
+        bloc.add(LoadMonthSetsEvent(january));
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(NavigateToMonthEvent(DateTime(2024, 2)));
+      },
+      expect: () => <Matcher>[
+        isA<HistoryLoading>(),
+        isA<HistoryLoaded>().having(
+          (state) => state.currentMonth,
+          'currentMonth',
+          january,
+        ),
+        // No HistoryLoading in between: January stays on screen until
+        // February's data is ready.
+        isA<HistoryLoaded>().having(
+          (state) => state.currentMonth,
+          'currentMonth',
+          DateTime(2024, 2, 1),
+        ),
+      ],
+    );
+
     test(
       'emits HistoryMutationFailedEffect alongside HistoryError when DeleteSetEvent fails',
       () async {

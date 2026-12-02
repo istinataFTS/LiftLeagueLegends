@@ -189,21 +189,6 @@ class HomeViewDataMapper {
       subtitle: _bodySubtitle(hasHighlights: false, mode: currentMode),
     );
 
-    if (muscleVisualState is MuscleVisualLoading ||
-        muscleVisualState is MuscleVisualInitial) {
-      return HomeProgressCardViewData(
-        title: cardTitle,
-        selectedPeriod: displayPeriod,
-        selectorEnabled: selectorEnabled,
-        showPeriodSelector: showPeriodSelector,
-        muscleMapMode: currentMode,
-        bodyVisual: emptyVisual,
-        muscleSummary: const <HomeMuscleSummaryItemViewData>[],
-        isLoading: true,
-        errorMessage: null,
-      );
-    }
-
     if (muscleVisualState is MuscleVisualError) {
       return HomeProgressCardViewData(
         title: cardTitle,
@@ -218,10 +203,31 @@ class HomeViewDataMapper {
       );
     }
 
-    final MuscleVisualLoaded loaded = muscleVisualState as MuscleVisualLoaded;
+    // A reload keeps drawing the figure that was already on screen; the
+    // spinner is only for the very first load, when there is nothing yet.
+    final Map<String, MuscleVisualData>? muscleData =
+        switch (muscleVisualState) {
+          MuscleVisualLoaded(:final muscleData) => muscleData,
+          MuscleVisualLoading(:final previousMuscleData) => previousMuscleData,
+          _ => null,
+        };
+
+    if (muscleData == null) {
+      return HomeProgressCardViewData(
+        title: cardTitle,
+        selectedPeriod: displayPeriod,
+        selectorEnabled: selectorEnabled,
+        showPeriodSelector: showPeriodSelector,
+        muscleMapMode: currentMode,
+        bodyVisual: emptyVisual,
+        muscleSummary: const <HomeMuscleSummaryItemViewData>[],
+        isLoading: true,
+        errorMessage: null,
+      );
+    }
 
     final List<MuscleVisualData> trained =
-        loaded.muscleData.values
+        muscleData.values
             .where(
               (MuscleVisualData item) =>
                   item.hasTrained && item.totalStimulus > 0,
@@ -233,7 +239,7 @@ class HomeViewDataMapper {
           );
 
     final HomeBodyVisualViewData bodyVisual = _mapBodyVisual(
-      loaded.muscleData,
+      muscleData,
       mode: currentMode,
     );
 

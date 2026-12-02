@@ -55,7 +55,11 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState>
     LoadMonthSetsEvent event,
     Emitter<HistoryState> emit,
   ) async {
-    emit(const HistoryLoading());
+    // Only the first load shows the spinner. Changing month keeps the
+    // current month on screen until the new month is ready.
+    if (state is! HistoryLoaded) {
+      emit(const HistoryLoading());
+    }
 
     final HistoryLoaded? loaded = await _loadMonthData(event.month);
     if (loaded != null) {
