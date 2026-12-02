@@ -1,4 +1,4 @@
-﻿import 'package:sqflite/sqflite.dart';
+import 'package:sqflite/sqflite.dart';
 import '../../../core/constants/database_tables.dart';
 import '../../../core/errors/exceptions.dart';
 import '../../../core/utils/date_serialization.dart';
@@ -72,6 +72,18 @@ abstract class MuscleStimulusLocalDataSource {
   /// Accepts an explicit [userId] because this runs after the session has
   /// already been cleared — the resolver would throw without an active session.
   Future<void> clearStimulusForUser(String userId);
+
+  /// Replaces every stimulus row owned by [userId] with [records], in one
+  /// transaction: delete the user's rows, then batch-insert [records].
+  /// A reader sees either the old projection or the new one, never a
+  /// half-rebuilt table, and a failed insert leaves the old rows in place.
+  /// Every row is written under [userId], whatever its model says. Takes an
+  /// explicit [userId] like [clearStimulusForUser]; other users' rows are
+  /// never touched.
+  Future<void> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulusModel> records,
+  );
 }
 
 /// SQLite implementation of [MuscleStimulusLocalDataSource].
@@ -369,6 +381,40 @@ class MuscleStimulusLocalDataSourceImpl extends UserScopedLocalDatasource
     } catch (e) {
       throw CacheDatabaseException(
         'Failed to clear stimulus records for user: $e',
+      );
+    }
+  }
+
+  @override
+  Future<void> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulusModel> records,
+  ) async {
+    try {
+      final db = await databaseHelper.database;
+      await db.transaction((Transaction txn) async {
+        await txn.delete(
+          DatabaseTables.muscleStimulus,
+          where: '${DatabaseTables.ownerUserId} = ?',
+          whereArgs: <Object?>[userId],
+        );
+
+        final Batch batch = txn.batch();
+        for (final MuscleStimulusModel record in records) {
+          batch.insert(
+            DatabaseTables.muscleStimulus,
+            <String, Object?>{
+              ...record.toMap(),
+              DatabaseTables.ownerUserId: userId,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      });
+    } catch (e) {
+      throw CacheDatabaseException(
+        'Failed to replace stimulus records for user: $e',
       );
     }
   }

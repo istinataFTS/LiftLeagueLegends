@@ -49,6 +49,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_stimulusModel);
     registerFallbackValue(_stimulusEntity);
+    registerFallbackValue(<MuscleStimulusModel>[]);
   });
 
   setUp(() {
@@ -386,6 +387,47 @@ void main() {
         ).thenThrow(_dbException);
 
         final result = await repository.clearStimulusForUser(_userId);
+
+        expect(result.isLeft(), isTrue);
+        expect((result as Left).value, isA<DatabaseFailure>());
+      });
+    });
+
+    group('replaceStimulusForUser', () {
+      test('converts every entity and delegates in a single call', () async {
+        when(
+          () => mockDataSource.replaceStimulusForUser(_userId, any()),
+        ).thenAnswer((_) async {});
+
+        final result = await repository.replaceStimulusForUser(
+          _userId,
+          <MuscleStimulus>[_stimulusEntity],
+        );
+
+        expect(result.isRight(), isTrue);
+        final List<MuscleStimulusModel> captured =
+            verify(
+                  () => mockDataSource.replaceStimulusForUser(
+                    _userId,
+                    captureAny(),
+                  ),
+                ).captured.single
+                as List<MuscleStimulusModel>;
+        expect(captured, hasLength(1));
+        expect(captured.single.id, _stimulusEntity.id);
+        expect(captured.single.ownerUserId, _userId);
+        expect(captured.single.dailyStimulus, _stimulusEntity.dailyStimulus);
+      });
+
+      test('returns DatabaseFailure on exception', () async {
+        when(
+          () => mockDataSource.replaceStimulusForUser(_userId, any()),
+        ).thenThrow(_dbException);
+
+        final result = await repository.replaceStimulusForUser(
+          _userId,
+          <MuscleStimulus>[_stimulusEntity],
+        );
 
         expect(result.isLeft(), isTrue);
         expect((result as Left).value, isA<DatabaseFailure>());

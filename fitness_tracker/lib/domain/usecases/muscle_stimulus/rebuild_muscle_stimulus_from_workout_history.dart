@@ -40,27 +40,15 @@ class RebuildMuscleStimulusFromWorkoutHistory {
     ) async {
       final recordsResult = await _buildRecords(userId, workoutSets);
 
-      return recordsResult.fold((failure) async => Left(failure), (
-        records,
-      ) async {
-        // Clears only the current user's records, leaving other profiles intact.
-        final clearResult = await muscleStimulusRepository.clearStimulusForUser(
-          userId,
-        );
-
-        return clearResult.fold((failure) async => Left(failure), (_) async {
-          for (final record in records) {
-            final upsertResult = await muscleStimulusRepository.upsertStimulus(
-              record,
-            );
-            if (upsertResult.isLeft()) {
-              return upsertResult;
-            }
-          }
-
-          return const Right(null);
-        });
-      });
+      return recordsResult.fold(
+        (failure) async => Left(failure),
+        // One transaction: clears only this user's rows (other profiles stay
+        // intact) and writes the rebuilt ones. A year of history is one
+        // write instead of thousands of awaited single-row inserts, and a
+        // reader never sees a half-rebuilt table.
+        (records) async =>
+            muscleStimulusRepository.replaceStimulusForUser(userId, records),
+      );
     });
   }
 

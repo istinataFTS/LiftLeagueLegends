@@ -67,4 +67,12 @@ abstract class MuscleStimulusRepository {
   /// Remove all stimulus records belonging to [userId].
   /// Called on sign-out to prevent cross-profile data leakage.
   Future<Either<Failure, void>> clearStimulusForUser(String userId);
+
+  /// Replaces every stimulus record owned by [userId] with [records] in one
+  /// transaction. Used by the full rebuild, so a reader never sees a
+  /// half-rebuilt projection. Other users' records are never touched.
+  Future<Either<Failure, void>> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulus> records,
+  );
 }

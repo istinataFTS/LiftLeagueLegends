@@ -87,7 +87,8 @@ class FakeWorkoutSetRepository implements WorkoutSetRepository {
 /// [RebuildMuscleStimulusFromWorkoutHistory] and the sign-out path are
 /// implemented; all others throw.
 class FakeMuscleStimulusRepository implements MuscleStimulusRepository {
-  /// Primary store: userId → list of stimulus records written by [upsertStimulus].
+  /// Primary store: userId → list of stimulus records written by
+  /// [replaceStimulusForUser] (the rebuild) or [upsertStimulus].
   final Map<String, List<MuscleStimulus>> _store =
       <String, List<MuscleStimulus>>{};
 
@@ -105,6 +106,15 @@ class FakeMuscleStimulusRepository implements MuscleStimulusRepository {
   @override
   Future<Either<Failure, void>> clearStimulusForUser(String userId) async {
     _store.remove(userId);
+    return const Right(null);
+  }
+
+  @override
+  Future<Either<Failure, void>> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulus> records,
+  ) async {
+    _store[userId] = List<MuscleStimulus>.of(records);
     return const Right(null);
   }
 

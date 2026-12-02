@@ -138,4 +138,17 @@ class MuscleStimulusRepositoryImpl implements MuscleStimulusRepository {
       await localDataSource.clearStimulusForUser(userId);
     });
   }
+
+  @override
+  Future<Either<Failure, void>> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulus> records,
+  ) {
+    return RepositoryGuard.run(() async {
+      await localDataSource.replaceStimulusForUser(
+        userId,
+        records.map(MuscleStimulusModel.fromEntity).toList(),
+      );
+    });
+  }
 }

@@ -1,4 +1,5 @@
 import 'package:fitness_tracker/core/constants/database_tables.dart';
+import 'package:fitness_tracker/core/errors/exceptions.dart';
 import 'package:fitness_tracker/core/session/current_user_id_resolver.dart';
 import 'package:fitness_tracker/data/datasources/local/database_helper.dart';
 import 'package:fitness_tracker/data/datasources/local/muscle_stimulus_local_datasource.dart';
@@ -662,6 +663,105 @@ void main() {
         endDate: baseDate,
       );
       expect(total, closeTo(1000.0, 0.001));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // replaceStimulusForUser
+  // ---------------------------------------------------------------------------
+
+  group('replaceStimulusForUser', () {
+    Future<Set<String>> storedIds() async {
+      final rows = await database.query(DatabaseTables.muscleStimulus);
+      return rows.map((r) => r[DatabaseTables.stimulusId] as String).toSet();
+    }
+
+    test("replaces the user's rows and leaves other users untouched", () async {
+      await dataSource.upsertStimulus(
+        buildStimulus(id: 'a-old-chest', ownerUserId: userA),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulus(
+          id: 'a-old-back',
+          ownerUserId: userA,
+          muscleGroup: 'back',
+          date: yesterday,
+        ),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulus(id: 'b-chest', ownerUserId: userB),
+      );
+
+      await dataSource.replaceStimulusForUser(userA, <MuscleStimulusModel>[
+        buildStimulus(id: 'a-new-chest', ownerUserId: userA, dailyStimulus: 9),
+        buildStimulus(
+          id: 'a-new-quads',
+          ownerUserId: userA,
+          muscleGroup: 'quads',
+          date: twoDaysAgo,
+        ),
+      ]);
+
+      expect(await storedIds(), <String>{
+        'a-new-chest',
+        'a-new-quads',
+        'b-chest',
+      });
+      final rows = await database.query(
+        DatabaseTables.muscleStimulus,
+        where: '${DatabaseTables.stimulusId} = ?',
+        whereArgs: <Object?>['a-new-chest'],
+      );
+      expect(
+        (rows.single[DatabaseTables.stimulusDailyStimulus] as num).toDouble(),
+        closeTo(9.0, 0.001),
+      );
+    });
+
+    test('writes every row under the given user', () async {
+      await dataSource.replaceStimulusForUser(userA, <MuscleStimulusModel>[
+        buildStimulus(id: 'stray', ownerUserId: userB),
+      ]);
+
+      final rows = await database.query(DatabaseTables.muscleStimulus);
+      expect(rows.single[DatabaseTables.ownerUserId], userA);
+    });
+
+    test('an empty list clears the user and nothing else', () async {
+      await dataSource.upsertStimulus(
+        buildStimulus(id: 'a-chest', ownerUserId: userA),
+      );
+      await dataSource.upsertStimulus(
+        buildStimulus(id: 'b-chest', ownerUserId: userB),
+      );
+
+      await dataSource.replaceStimulusForUser(userA, <MuscleStimulusModel>[]);
+
+      expect(await storedIds(), <String>{'b-chest'});
+    });
+
+    test('a failed insert rolls the whole replace back', () async {
+      await dataSource.upsertStimulus(
+        buildStimulus(id: 'a-old', ownerUserId: userA),
+      );
+      // Aborts the insert of one row in the middle of the batch.
+      await database.execute(
+        'CREATE TRIGGER reject_poison BEFORE INSERT ON '
+        '${DatabaseTables.muscleStimulus} '
+        "WHEN NEW.${DatabaseTables.stimulusId} = 'poison' "
+        "BEGIN SELECT RAISE(ABORT, 'poisoned row'); END",
+      );
+
+      await expectLater(
+        dataSource.replaceStimulusForUser(userA, <MuscleStimulusModel>[
+          buildStimulus(id: 'a-new', ownerUserId: userA, muscleGroup: 'back'),
+          buildStimulus(id: 'poison', ownerUserId: userA, muscleGroup: 'quads'),
+        ]),
+        throwsA(isA<CacheDatabaseException>()),
+      );
+
+      // Neither the delete nor the first insert survived.
+      expect(await storedIds(), <String>{'a-old'});
     });
   });
 }

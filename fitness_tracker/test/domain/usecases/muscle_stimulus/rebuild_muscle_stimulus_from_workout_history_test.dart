@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/constants/muscle_stimulus_constants.dart'
     as stimulus_constants;
 import 'package:fitness_tracker/core/enums/data_source_preference.dart';
+import 'package:fitness_tracker/core/errors/failures.dart';
 import 'package:fitness_tracker/core/utils/calendar_day.dart';
 import 'package:fitness_tracker/domain/entities/muscle_factor.dart';
 import 'package:fitness_tracker/domain/entities/muscle_stimulus.dart';
@@ -51,6 +52,7 @@ void main() {
         updatedAt: DateTime(2026, 1, 1),
       ),
     );
+    registerFallbackValue(<MuscleStimulus>[]);
   });
 
   setUp(() {
@@ -67,15 +69,12 @@ void main() {
       ),
     );
 
+    // The rebuild writes through one replace call; collect what it writes.
     when(
-      () => muscleStimulusRepository.clearStimulusForUser(testUserId),
-    ).thenAnswer((_) async => const Right(null));
-
-    when(() => muscleStimulusRepository.upsertStimulus(any())).thenAnswer((
-      invocation,
-    ) async {
-      upsertedRecords.add(
-        invocation.positionalArguments.first as MuscleStimulus,
+      () => muscleStimulusRepository.replaceStimulusForUser(testUserId, any()),
+    ).thenAnswer((invocation) async {
+      upsertedRecords.addAll(
+        invocation.positionalArguments[1] as List<MuscleStimulus>,
       );
       return const Right(null);
     });
@@ -155,11 +154,15 @@ void main() {
       final result = await usecase(testUserId);
 
       expect(result.isRight(), isTrue);
-      // Must call the user-scoped clear, never the global clear
+      // One user-scoped replace — never the global clear, never per-row
+      // writes.
       verify(
-        () => muscleStimulusRepository.clearStimulusForUser(testUserId),
+        () =>
+            muscleStimulusRepository.replaceStimulusForUser(testUserId, any()),
       ).called(1);
       verifyNever(() => muscleStimulusRepository.clearAllStimulus());
+      verifyNever(() => muscleStimulusRepository.clearStimulusForUser(any()));
+      verifyNever(() => muscleStimulusRepository.upsertStimulus(any()));
 
       final todayQuads = upsertedRecords.firstWhere(
         (record) =>
@@ -188,17 +191,63 @@ void main() {
     );
   });
 
-  test('does not touch clearStimulusForUser for a different userId', () async {
+  test("does not touch another user's stimulus", () async {
     const otherUserId = 'user-other';
-    when(
-      () => muscleStimulusRepository.clearStimulusForUser(otherUserId),
-    ).thenAnswer((_) async => const Right(null));
 
     await usecase(testUserId);
 
     verifyNever(
+      () => muscleStimulusRepository.replaceStimulusForUser(otherUserId, any()),
+    );
+    verifyNever(
       () => muscleStimulusRepository.clearStimulusForUser(otherUserId),
     );
+  });
+
+  test('writes every rebuilt record in a single replace call', () async {
+    final result = await usecase(testUserId);
+
+    expect(result.isRight(), isTrue);
+    final List<MuscleStimulus> written =
+        verify(
+              () => muscleStimulusRepository.replaceStimulusForUser(
+                testUserId,
+                captureAny(),
+              ),
+            ).captured.single
+            as List<MuscleStimulus>;
+    expect(written, isNotEmpty);
+    expect(written.every((r) => r.ownerUserId == testUserId), isTrue);
+    verifyNever(() => muscleStimulusRepository.upsertStimulus(any()));
+  });
+
+  test('with no workout history it replaces the user with nothing', () async {
+    when(
+      () => workoutSetRepository.getAllSets(
+        sourcePreference: DataSourcePreference.localOnly,
+      ),
+    ).thenAnswer((_) async => const Right(<WorkoutSet>[]));
+
+    final result = await usecase(testUserId);
+
+    expect(result.isRight(), isTrue);
+    verify(
+      () => muscleStimulusRepository.replaceStimulusForUser(
+        testUserId,
+        any(that: isEmpty),
+      ),
+    ).called(1);
+  });
+
+  test('returns the failure when the replace fails', () async {
+    when(
+      () => muscleStimulusRepository.replaceStimulusForUser(testUserId, any()),
+    ).thenAnswer((_) async => const Left(DatabaseFailure('disk full')));
+
+    final result = await usecase(testUserId);
+
+    expect(result.isLeft(), isTrue);
+    expect(result.fold((f) => f.message, (_) => null), 'disk full');
   });
 
   // -------------------------------------------------------------------------
