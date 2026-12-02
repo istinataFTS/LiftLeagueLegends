@@ -3,7 +3,7 @@
 - **Pattern:** BLoC (Business Logic Component)
 - **Canonical file:** `lib/features/log/application/workout_bloc.dart`
 - **Locked by:** commit `5042902` — last substantial shape change; `BlocEffectsMixin` wiring and the `_loadWeeklySetsData` helper were both in place at this commit
-- **Last verified:** 2026-05-31
+- **Last verified:** 2026-12-02
 - **Related references:** [[use_case]], [[bloc_test]], [[injection_module]]
 - **Companion playbook:** _(to be added by Adoption 05: `.claude/skills/add-bloc-effect.md`)_
 - **Embodied conventions:**

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-05-25",
-  "fingerprint": "27ae472522767275",
+  "generatedAt": "2026-12-02",
+  "fingerprint": "81e9a4814d7256bf",
   "features": {
     "auth": {
       "summary": "Authentication cubits for sign-in, sign-up, and OTP verification.",
@@ -19,7 +19,7 @@
       "useCases": [],
       "injectionModule": "lib/injection/modules/register_core_module.dart",
       "tables": [],
-      "notes": "Auth cubits are not registered via GetIt; they are created inline via BlocProvider in each presentation page. injectionModule points to where AppSessionRepository is wired.",
+      "notes": "Auth cubits are not registered via GetIt; they are created inline via BlocProvider in each presentation page. injectionModule points to where AppSessionRepository is wired. Identity comes from the phone: AppSessionRepositoryImpl.getCurrentSession falls back to the persisted session.user row when gotrue has no user and flags AppSession.needsReauthentication; ReauthBanner (lib/app/reauth_banner.dart) pushes SignInPage(lockedEmail:) for the re-sign-in. Only the user's own sign-out leads to SignInPage.",
       "fingerprint": "c586111c276f8328"
     },
     "history": {
@@ -48,7 +48,7 @@
         "nutrition_logs",
         "workout_sets"
       ],
-      "notes": "Read-only consumer of log's data; shares repository singletons. The day panel groups a day's sets by exercise (one expandable row per exercise, sets revealed on tap) rather than listing every set flat; edit and delete are explicit per-set controls and the workout section header carries a `+` that opens the log-workout sheet for the selected day. The month grid draws its own prev/next chevrons; HistoryPage owns the range guards (_canGoToPreviousMonth / _canGoToNextMonth) that both the chevrons and the swipe consult. EditSetDialog uses the shared LiftEffortSelector.",
+      "notes": "Read-only consumer of log's data; shares repository singletons. The day panel groups a day's sets by exercise (one expandable row per exercise, sets revealed on tap) rather than listing every set flat; edit and delete are explicit per-set controls and the workout section header carries a `+` that opens the log-workout sheet for the selected day. The month grid draws its own prev/next chevrons; HistoryPage owns the range guards (_canGoToPreviousMonth / _canGoToNextMonth) that both the chevrons and the swipe consult. EditSetDialog uses the shared LiftEffortSelector. HistoryLoading is emitted only on the first load: changing month or refreshing keeps the current month on screen until the new one is ready. The month range ends at CalendarDay.endOfDay of the last day (23:59:59.999).",
       "fingerprint": "a177dc48872f8955"
     },
     "home": {
@@ -78,7 +78,7 @@
         "exercise_muscle_factors",
         "muscle_stimulus"
       ],
-      "notes": "HomeBloc is registered directly in injection_container.dart (no dedicated module file). MuscleVisualBloc is in register_muscle_stimulus_module.dart. LoadHomeDashboardData is a feature-local use case wrapper under lib/features/home/application/usecases/.",
+      "notes": "HomeBloc is registered directly in injection_container.dart (no dedicated module file). MuscleVisualBloc is in register_muscle_stimulus_module.dart. LoadHomeDashboardData is a feature-local use case wrapper under lib/features/home/application/usecases/. MuscleVisualLoading carries previousMuscleData, so a refresh or period/mode switch keeps drawing the last figure; the spinner shows only on the first load. GetMuscleVisualData makes one repository call per period (getAllStimulusForDate for today/fatigue, getTotalVolumeByMuscle for month/all-time) instead of one per muscle.",
       "fingerprint": "9729abc193a7afba"
     },
     "library": {
@@ -119,8 +119,8 @@
         "exercises",
         "meals"
       ],
-      "notes": "ExerciseBloc uses get_muscle_factors_for_exercise (from muscle_factors use cases) for muscle-group display in the catalog.",
-      "fingerprint": "6eed72f0e4a67728"
+      "notes": "ExerciseBloc uses get_muscle_factors_for_exercise (from muscle_factors use cases) for muscle-group display in the catalog. Every ExerciseState carries the last loaded list (ExerciseState.exercises), so Library, Log's picker and History's exercise names keep it through reloads, factor loads and save results.",
+      "fingerprint": "2971671447f81f98"
     },
     "log": {
       "summary": "Workout set logging and nutrition logging for the current day.",
@@ -159,7 +159,7 @@
         "workout_sets"
       ],
       "notes": "WorkoutBloc also consumes calculate_muscle_stimulus (from the muscle_stimulus domain layer) to compute stimulation scores on each rep-set log. WorkoutBloc also exposes ExerciseInsight (PR / muscles / sets-today) via SelectExerciseForInsightEvent + ClearExerciseInsightEvent; insight is recomputed in _loadWeeklySetsData after every successful add so the Exercise tab refreshes the same frame the feed updates. GetExercisePersonalRecord returns the heaviest WorkoutSet for an exercise (tie-break higher reps). The Exercise tab header renders only the PR badge and the sets-today count — the per-muscle fatigue chips were removed; ExerciseInsight.muscles is still populated but nothing in Log paints it. The effort picker lives above the feature layer at lib/presentation/shared/widgets/lift_effort_selector.dart (LiftEffortSelector) because History's edit-set dialog uses it too. A shared MacroLabel widget (lib/features/log/presentation/widgets/shared/macro_label.dart) centralises the macro swatch+caption element (MacroKind enum bundles each macro's label and LiftColors token) — used by LogTodaySoFarCard, LogMealTab's this-entry preview, and LogMacrosTab's row headers.",
-      "fingerprint": "42b76770f87699e3"
+      "fingerprint": "75dc59a577744be7"
     },
     "profile": {
       "summary": "User profile view and sign-out; manages authenticated-user metadata.",
@@ -174,9 +174,11 @@
       ],
       "useCases": [],
       "injectionModule": "lib/injection/modules/register_profile_module.dart",
-      "tables": [],
-      "notes": "Remote-only repository (Supabase). No local SQLite tables. ProfileCubit also consumes AppSessionRepository and AuthSessionService via the injection module.",
-      "fingerprint": "95cdac165eaeda64"
+      "tables": [
+        "app_metadata"
+      ],
+      "notes": "UserProfileRepository is remote-backed with a phone copy: the signed-in user's own profile is cached as one app_metadata JSON entry (AppMetadataKeys.cachedUserProfile = session.user_profile), read by getCachedProfile before the background server fetch. Profile editing stays online-only. ProfileCubit also consumes AppSessionRepository (session lookup, watchSessionChanges), SessionSyncService (onSessionEstablished, countUnsyncedChanges) and AuthSessionService via the injection module.",
+      "fingerprint": "08a7e6725e257ad2"
     },
     "settings": {
       "summary": "App settings surface (units, week start day, theme preferences).",

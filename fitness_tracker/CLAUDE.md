@@ -205,9 +205,12 @@ All repository methods return `Either<Failure, T>` (via `dartz`). Use `Repositor
 - **Offline-first**: local writes are immediately committed; sync runs in the background. Write-through uploads do too: `BaseEntitySyncCoordinator.persistAdded/Updated/Deleted` return once the local write lands, and the upload runs behind it, one at a time in write order across all entity types. `markAsSynced` is skipped when the row changed while its upload was in flight, so the row stays pending and the next push sends the newer copy.
 - **Source of truth**: Supabase for authenticated users (`ConflictResolutionStrategy.serverWins`) — it wins conflicts during sync.
 - **Screens read from the phone**: `AuthenticatedDataSourcePreferenceResolver` always returns `DataSourcePreference.localOnly`, so no screen waits on the server. Remote changes arrive through sync (launch, resume, and pull-to-refresh via `SessionSyncService.runManualRefresh`), and `SyncCompletionListener` then refreshes the blocs with refresh events that keep the current content on screen.
-- **SyncOrchestrator** (`core/sync/`) runs on `appLaunch`, `appResume`, `connectivityRestored`, `manualRefresh`, `writeThrough`, and `initialSignIn`.
+- **Identity comes from the phone**: `AppSessionRepositoryImpl.getCurrentSession` falls back to the persisted `session.user` row when gotrue has no user and flags `AppSession.needsReauthentication`. Sync is then skipped with reason `sign in again to sync`, and `ReauthBanner` (`lib/app/reauth_banner.dart`) offers a locked-email re-sign-in. Only the user's own sign-out leads to `SignInPage`, and sign-out works offline. A signed-in user can open and use the app with no connection; only the first sign-in needs internet.
+- **Server requests time out** via `RemoteDatasourceGuard.run`: `AppConstants.remoteRequestTimeout` (10 s) by default, `AppConstants.remoteBulkRequestTimeout` (60 s) for full-table sync pulls (`fetchSince`). A timed-out read falls back to local; a timed-out write stays `pendingUpload` and is re-pushed on the next sync.
+- **SyncOrchestrator** (`core/sync/`) runs on `appLaunch`, `appResume`, `connectivityRestored`, `manualRefresh`, `writeThrough`, and `initialSignIn`. A resume-triggered sync is skipped when the last successful sync finished less than `SyncOrchestratorImpl.resumeDebounce` (2 min) ago. The `lastCloudSyncAt` watermark is the sync start minus `SyncOrchestratorImpl.watermarkMargin` (5 min).
 - **Initial sign-in**: triggers prepare → push → pull, ordered by FK dependency: exercises → meals → workout_sets → nutrition_logs.
-- **Post-sync hooks**: after every sync, `MuscleFactorHealHook` runs first (ensures exercise factors are present), then `MuscleStimulusRebuildHook` rebuilds derived stimulus data.
+- **Post-sync hooks**: after every sync, `MuscleFactorHealHook` runs first (ensures exercise factors are present), then `MuscleStimulusRebuildHook` rebuilds derived stimulus data in one SQLite transaction (`MuscleStimulusRepository.replaceStimulusForUser`).
+- **Day ranges** end at `CalendarDay.endOfDay` (23:59:59.999 local), never at the last day's midnight or at `23:59:59` — stored timestamps carry a time of day.
 
 ### User-scoped local datasources
 
@@ -225,7 +228,7 @@ SQLite via `sqflite`. Current schema version: **27**. Migration history is docum
 
 ### Feature list
 
-`home`, `log` (workout + nutrition), `history`, `library` (exercises + meals), `profile`, `settings`, `auth` (sign-in, sign-up, OTP — sign-in is required to use the app; there is no guest mode).
+`home`, `log` (workout + nutrition), `history`, `library` (exercises + meals), `profile`, `settings`, `auth` (sign-in, sign-up, OTP — sign-in is required to use the app; there is no guest mode. After the first sign-in the app opens and works offline).
 
 ### CI
 
