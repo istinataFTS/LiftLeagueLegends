@@ -202,7 +202,7 @@ All repository methods return `Either<Failure, T>` (via `dartz`). Use `Repositor
 
 ### Data / sync architecture
 
-- **Offline-first**: local writes are immediately committed; sync runs in the background.
+- **Offline-first**: local writes are immediately committed; sync runs in the background. Write-through uploads do too: `BaseEntitySyncCoordinator.persistAdded/Updated/Deleted` return once the local write lands, and the upload runs behind it, one at a time in write order across all entity types. `markAsSynced` is skipped when the row changed while its upload was in flight, so the row stays pending and the next push sends the newer copy.
 - **Source of truth**: Supabase for authenticated users (`ConflictResolutionStrategy.serverWins`) — it wins conflicts during sync.
 - **Screens read from the phone**: `AuthenticatedDataSourcePreferenceResolver` always returns `DataSourcePreference.localOnly`, so no screen waits on the server. Remote changes arrive through sync (launch, resume, and pull-to-refresh via `SessionSyncService.runManualRefresh`), and `SyncCompletionListener` then refreshes the blocs with refresh events that keep the current content on screen.
 - **SyncOrchestrator** (`core/sync/`) runs on `appLaunch`, `appResume`, `connectivityRestored`, `manualRefresh`, `writeThrough`, and `initialSignIn`.

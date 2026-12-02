@@ -187,6 +187,8 @@ void main() {
       ).thenAnswer((_) async {});
 
       await coordinator.persistDeletedExercise('exercise-1');
+      // The remote delete runs in the background; let it finish.
+      await pumpEventQueue();
 
       verify(() => localDataSource.markAsPendingDelete('exercise-1')).called(1);
       verify(
@@ -315,5 +317,9 @@ void main() {
       verify(() => localDataSource.insertExercise(any())).called(1);
       verifyNever(() => localDataSource.updateExercise(any()));
     });
+  });
+
+  test('getUpdatedAt reads the exercise timestamp', () {
+    expect(coordinator.getUpdatedAt(buildExercise(id: 'exercise-1')), baseDate);
   });
 }

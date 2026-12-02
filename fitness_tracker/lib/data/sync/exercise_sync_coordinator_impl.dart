@@ -44,6 +44,9 @@ class ExerciseSyncCoordinatorImpl extends BaseEntitySyncCoordinator<Exercise>
   EntitySyncMetadata getSyncMetadata(Exercise entity) => entity.syncMetadata;
 
   @override
+  DateTime getUpdatedAt(Exercise entity) => entity.updatedAt;
+
+  @override
   Exercise buildAddedLocalEntity(Exercise entity, DateTime now) {
     return entity.copyWith(
       updatedAt: now,

@@ -759,4 +759,27 @@ void main() {
       expect(sets.length, 8);
     });
   });
+
+  group('WorkoutSetLocalDataSourceImpl updatedAt round trip', () {
+    // BaseEntitySyncCoordinator compares the stored updatedAt with the
+    // in-memory one to decide whether a row changed during its upload, so
+    // the value must survive SQLite to the microsecond.
+    test('getSetById returns the exact updatedAt that addSet stored', () async {
+      final DateTime updatedAt = DateTime(2026, 12, 2, 9, 30, 15, 123, 456);
+
+      await dataSource.addSet(
+        buildSet(
+          id: 'set-1',
+          exerciseId: 'bench',
+          date: baseDate,
+          updatedAt: updatedAt,
+        ),
+      );
+
+      final WorkoutSet? stored = await dataSource.getSetById('set-1');
+
+      expect(stored, isNotNull);
+      expect(stored!.updatedAt.isAtSameMomentAs(updatedAt), isTrue);
+    });
+  });
 }
