@@ -6,8 +6,7 @@ import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
 import 'package:fitness_tracker/features/history/history.dart';
-import 'package:fitness_tracker/features/home/application/home_bloc.dart';
-import 'package:fitness_tracker/features/home/application/muscle_visual_bloc.dart';
+import 'package:fitness_tracker/features/home/home.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/features/library/application/meal_bloc.dart';
 import 'package:fitness_tracker/features/log/log.dart';
@@ -411,6 +410,55 @@ void main() {
     expect(barHeight(tester), shown);
   });
 
+  testWidgets('the pages either side are built while the page sits still', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
+
+    // Built off screen before the swipe that reveals it, so the swipe
+    // doesn't pay for building it.
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LogPage, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HistoryPage, skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('moving between pages leaves the pages already built alone', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // Home → Log → History builds all three.
+    for (int i = 0; i < 2; i++) {
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    T page<T extends Widget>() =>
+        tester.widget<T>(find.byType(T, skipOffstage: false));
+    final HomePage home = page<HomePage>();
+    final HistoryPage history = page<HistoryPage>();
+
+    // History → Log. Handing Home or History a new widget here rebuilds
+    // the whole page on every move, which costs a dropped frame or more.
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex,
+      1,
+    );
+    expect(page<HomePage>(), same(home));
+    expect(page<HistoryPage>(), same(history));
+  });
+
   testWidgets('opening History eagerly loads exercise and meal library data', (
     WidgetTester tester,
   ) async {
@@ -487,6 +535,42 @@ void main() {
       await tester.pump();
 
       // Healthy state: state-gate skips dispatch on every visit.
+      verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
+    },
+  );
+
+  testWidgets(
+    're-entering Library does NOT re-dispatch when a non-list state carries '
+    'exercises',
+    (WidgetTester tester) async {
+      final exercise = Exercise(
+        id: 'ex-1',
+        name: 'Bench Press',
+        muscleGroups: const <String>['chest'],
+        createdAt: DateTime(2026),
+      );
+      final ExerciseFactorsLoaded factorsLoaded = ExerciseFactorsLoaded(
+        exerciseId: 'ex-1',
+        factors: const <String, double>{'chest': 1.0},
+        exercises: [exercise],
+      );
+      when(() => exerciseBloc.state).thenReturn(factorsLoaded);
+      whenListen<ExerciseState>(
+        exerciseBloc,
+        const Stream<ExerciseState>.empty(),
+        initialState: factorsLoaded,
+      );
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+      await tester.tap(find.text('HOME'));
+      await tester.pump();
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+
       verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
     },
   );

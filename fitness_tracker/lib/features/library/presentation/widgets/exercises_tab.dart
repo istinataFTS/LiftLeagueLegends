@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/constants/muscle_groups.dart';
+import '../../../../core/session/session_sync_service.dart';
 import '../../../../core/themes/lift_theme.dart';
 import '../../../../domain/entities/exercise.dart';
+import '../../../../injection/injection_container.dart' as di;
 import '../../application/exercise_bloc.dart';
 import '../../application/library_exercise_filters.dart';
 import '../library_strings.dart';
@@ -83,11 +85,6 @@ class _ExercisesTabState extends State<ExercisesTab> {
   String _searchQuery = '';
   String? _selectedMuscleFilter;
 
-  /// Caches the last-loaded exercise list so the tab remains visible when the
-  /// bloc emits [ExerciseFactorsLoaded] (which is not an [ExercisesLoaded]
-  /// state and would otherwise clear the list).
-  List<Exercise> _cachedExercises = const <Exercise>[];
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -115,12 +112,12 @@ class _ExercisesTabState extends State<ExercisesTab> {
         }
       },
       builder: (BuildContext context, ExerciseState state) {
-        // Keep the cache fresh whenever exercises are loaded.
-        if (state is ExercisesLoaded) {
-          _cachedExercises = state.exercises;
-        }
+        // Every ExerciseState carries the last loaded list, so a refresh, a
+        // save result or a factors load keeps the list on screen. The
+        // spinner and the error page are only for when there is no list yet.
+        final List<Exercise> exercises = state.exercises;
 
-        if (state is ExerciseLoading) {
+        if (state is ExerciseLoading && exercises.isEmpty) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -136,7 +133,7 @@ class _ExercisesTabState extends State<ExercisesTab> {
           );
         }
 
-        if (state is ExerciseError) {
+        if (state is ExerciseError && exercises.isEmpty) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -146,14 +143,14 @@ class _ExercisesTabState extends State<ExercisesTab> {
         }
 
         final List<Exercise> filteredExercises = LibraryExerciseFilters.apply(
-          exercises: _cachedExercises,
+          exercises: exercises,
           query: _searchQuery,
           selectedMuscle: _selectedMuscleFilter,
         );
 
         final LibraryExercisePageViewData viewData =
             LibraryExerciseViewDataMapper.map(
-              allExercises: _cachedExercises,
+              allExercises: exercises,
               filteredExercises: filteredExercises,
               searchQuery: _searchQuery,
               selectedMuscle: _selectedMuscleFilter,
@@ -196,18 +193,19 @@ class _ExercisesTabState extends State<ExercisesTab> {
     );
   }
 
-  /// Reloads and completes when the bloc reaches a terminal state.
-  /// [LibraryTabScrollView] owns the timeout and the error handling.
-  Future<void> _reload(BuildContext context) {
+  /// Runs a sync with the server (screens read only the phone's copy), then
+  /// reloads, and completes when the bloc reaches a terminal state. A
+  /// skipped or failed sync still reloads. [LibraryTabScrollView] owns the
+  /// timeout and the error handling.
+  Future<void> _reload(BuildContext context) async {
     final ExerciseBloc bloc = context.read<ExerciseBloc>();
-    if (bloc.isClosed) return Future<void>.value();
+    await di.sl<SessionSyncService>().runManualRefresh();
+    if (bloc.isClosed) return;
 
     bloc.add(LoadExercisesEvent());
-    return bloc.stream
-        .firstWhere(
-          (ExerciseState s) => s is ExercisesLoaded || s is ExerciseError,
-        )
-        .then((_) {});
+    await bloc.stream.firstWhere(
+      (ExerciseState s) => s is ExercisesLoaded || s is ExerciseError,
+    );
   }
 
   Widget _buildBrowseHeader(

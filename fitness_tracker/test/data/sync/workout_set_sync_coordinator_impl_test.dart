@@ -135,6 +135,8 @@ void main() {
       when(() => localDataSource.deleteSet('set-1')).thenAnswer((_) async {});
 
       await coordinator.persistDeletedSet('set-1');
+      // The remote delete runs in the background; let it finish.
+      await pumpEventQueue();
 
       verify(() => localDataSource.markAsPendingDelete('set-1')).called(1);
       verify(
@@ -192,5 +194,9 @@ void main() {
         expect(result.syncMetadata.status, SyncStatus.pendingUpload);
       },
     );
+  });
+
+  test('getUpdatedAt reads the set timestamp', () {
+    expect(coordinator.getUpdatedAt(buildWorkoutSet(id: 'set-1')), baseDate);
   });
 }

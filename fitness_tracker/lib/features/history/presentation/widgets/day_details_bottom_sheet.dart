@@ -110,7 +110,8 @@ class DayDetailsBottomSheet extends StatelessWidget {
   Widget _buildWorkoutsList(BuildContext context, WeightUnit weightUnit) {
     return BlocBuilder<ExerciseBloc, ExerciseState>(
       builder: (BuildContext context, ExerciseState exerciseState) {
-        if (exerciseState is! ExercisesLoaded) {
+        if (exerciseState.exercises.isEmpty &&
+            exerciseState is! ExercisesLoaded) {
           return const Center(child: CircularProgressIndicator());
         }
 

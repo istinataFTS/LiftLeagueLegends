@@ -2,19 +2,24 @@ import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/config/app_sync_policy.dart';
 import 'package:fitness_tracker/core/enums/sync_trigger.dart';
 import 'package:fitness_tracker/core/errors/failures.dart';
+import 'package:fitness_tracker/core/errors/sync_exceptions.dart';
 import 'package:fitness_tracker/core/session/session_sync_service.dart';
 import 'package:fitness_tracker/core/session/session_sync_service_impl.dart';
 import 'package:fitness_tracker/core/sync/sync_feature.dart';
 import 'package:fitness_tracker/core/sync/sync_orchestrator.dart';
 import 'package:fitness_tracker/data/datasources/local/exercise_local_datasource.dart';
 import 'package:fitness_tracker/data/datasources/local/meal_local_datasource.dart';
-import 'package:fitness_tracker/data/datasources/local/nutrition_log_local_datasource.dart';
 import 'package:fitness_tracker/data/datasources/local/muscle_stimulus_local_datasource.dart';
+import 'package:fitness_tracker/data/datasources/local/nutrition_log_local_datasource.dart';
 import 'package:fitness_tracker/data/datasources/local/pending_sync_delete_local_datasource.dart';
 import 'package:fitness_tracker/data/datasources/local/workout_set_local_datasource.dart';
 import 'package:fitness_tracker/data/datasources/remote/auth_remote_datasource.dart';
+import 'package:fitness_tracker/data/models/exercise_model.dart';
+import 'package:fitness_tracker/data/models/meal_model.dart';
+import 'package:fitness_tracker/data/models/nutrition_log_model.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
+import 'package:fitness_tracker/domain/entities/workout_set.dart';
 import 'package:fitness_tracker/domain/repositories/app_session_repository.dart';
 import 'package:fitness_tracker/domain/usecases/muscle_stimulus/rebuild_muscle_stimulus_from_workout_history.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +50,14 @@ class MockPendingSyncDeleteLocalDataSource extends Mock
 
 class MockRebuildMuscleStimulus extends Mock
     implements RebuildMuscleStimulusFromWorkoutHistory {}
+
+class _FakeWorkoutSet extends Fake implements WorkoutSet {}
+
+class _FakeMealModel extends Fake implements MealModel {}
+
+class _FakeNutritionLogModel extends Fake implements NutritionLogModel {}
+
+class _FakeExerciseModel extends Fake implements ExerciseModel {}
 
 void main() {
   setUpAll(() {
@@ -357,28 +370,36 @@ void main() {
     );
 
     test(
-      'fails when remote sign-out throws; no local state is touched',
+      'completes when remote sign-out throws; the local session and data are still cleared',
       () async {
+        // gotrue has already dropped its own session before the network
+        // call; offline, only the server-side token revoke fails.
         when(
           () => authRemoteDataSource.signOut(),
-        ).thenThrow('remote sign-out failed');
+        ).thenThrow(const NetworkSyncException('offline'));
 
         final result = await service.signOut();
 
-        expect(result.isFailure, isTrue);
-        expect(result.message, 'sign-out failed: remote sign-out failed');
+        expect(result.isSuccess, isTrue);
+        expect(result.message, 'sign-out completed successfully');
 
-        verifyNever(() => repository.clearSession());
-        verifyNever(() => mealLocalDataSource.clearMealsForOwner(any()));
-        verifyNever(() => nutritionLogLocalDataSource.clearLogsForOwner(any()));
-        verifyNever(() => workoutSetLocalDataSource.clearSetsForOwner(any()));
-        verifyNever(
-          () => exerciseLocalDataSource.clearUserOwnedExercises(any()),
-        );
-        verifyNever(
-          () => muscleStimulusLocalDataSource.clearStimulusForUser(any()),
-        );
-        verifyNever(() => pendingSyncDeleteLocalDataSource.clearAll());
+        verify(() => repository.clearSession()).called(1);
+        verify(
+          () => mealLocalDataSource.clearMealsForOwner('user-1'),
+        ).called(1);
+        verify(
+          () => nutritionLogLocalDataSource.clearLogsForOwner('user-1'),
+        ).called(1);
+        verify(
+          () => workoutSetLocalDataSource.clearSetsForOwner('user-1'),
+        ).called(1);
+        verify(
+          () => exerciseLocalDataSource.clearUserOwnedExercises('user-1'),
+        ).called(1);
+        verify(
+          () => muscleStimulusLocalDataSource.clearStimulusForUser('user-1'),
+        ).called(1);
+        verify(() => pendingSyncDeleteLocalDataSource.clearAll()).called(1);
         verifyNever(() => rebuildMuscleStimulus(any()));
       },
     );
@@ -526,6 +547,55 @@ void main() {
 
       expect(events, isEmpty);
       await sub.cancel();
+    });
+  });
+
+  group('countUnsyncedChanges', () {
+    test(
+      'sums pending sets, meals, logs, exercises and queued deletes',
+      () async {
+        when(() => workoutSetLocalDataSource.getPendingSyncSets()).thenAnswer(
+          (_) async => <WorkoutSet>[_FakeWorkoutSet(), _FakeWorkoutSet()],
+        );
+        when(
+          () => mealLocalDataSource.getPendingSyncMeals(),
+        ).thenAnswer((_) async => <MealModel>[_FakeMealModel()]);
+        when(() => nutritionLogLocalDataSource.getPendingSyncLogs()).thenAnswer(
+          (_) async => <NutritionLogModel>[
+            _FakeNutritionLogModel(),
+            _FakeNutritionLogModel(),
+            _FakeNutritionLogModel(),
+          ],
+        );
+        when(
+          () => exerciseLocalDataSource.getPendingSyncExercises(),
+        ).thenAnswer((_) async => <ExerciseModel>[_FakeExerciseModel()]);
+        when(
+          () => pendingSyncDeleteLocalDataSource.countAll(),
+        ).thenAnswer((_) async => 4);
+
+        expect(await service.countUnsyncedChanges(), 11);
+      },
+    );
+
+    test('returns 0 when everything has synced', () async {
+      when(
+        () => workoutSetLocalDataSource.getPendingSyncSets(),
+      ).thenAnswer((_) async => <WorkoutSet>[]);
+      when(
+        () => mealLocalDataSource.getPendingSyncMeals(),
+      ).thenAnswer((_) async => <MealModel>[]);
+      when(
+        () => nutritionLogLocalDataSource.getPendingSyncLogs(),
+      ).thenAnswer((_) async => <NutritionLogModel>[]);
+      when(
+        () => exerciseLocalDataSource.getPendingSyncExercises(),
+      ).thenAnswer((_) async => <ExerciseModel>[]);
+      when(
+        () => pendingSyncDeleteLocalDataSource.countAll(),
+      ).thenAnswer((_) async => 0);
+
+      expect(await service.countUnsyncedChanges(), 0);
     });
   });
 }

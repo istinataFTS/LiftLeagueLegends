@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/app/app.dart';
+import 'package:fitness_tracker/core/session/session_sync_service.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/nutrition_log.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
@@ -7,6 +10,7 @@ import 'package:fitness_tracker/features/history/history.dart';
 import 'package:fitness_tracker/features/history/presentation/widgets/history_calendar_widget.dart';
 import 'package:fitness_tracker/domain/entities/app_settings.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
+import 'package:fitness_tracker/injection/injection_container.dart' as di;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,9 +30,12 @@ class FakeExerciseEvent extends Fake implements ExerciseEvent {}
 
 class FakeExerciseState extends Fake implements ExerciseState {}
 
+class MockSessionSyncService extends Mock implements SessionSyncService {}
+
 void main() {
   late MockHistoryBloc historyBloc;
   late MockExerciseBloc exerciseBloc;
+  late MockSessionSyncService sessionSyncService;
 
   final DateTime januaryMonth = DateTime(2024, 1, 1);
   final DateTime selectedDate = DateTime(2024, 1, 15);
@@ -85,6 +92,20 @@ void main() {
       const Stream<ExerciseState>.empty(),
       initialState: ExercisesLoaded(<Exercise>[benchPress]),
     );
+  });
+
+  setUp(() async {
+    sessionSyncService = MockSessionSyncService();
+    if (di.sl.isRegistered<SessionSyncService>()) {
+      await di.sl.unregister<SessionSyncService>();
+    }
+    di.sl.registerLazySingleton<SessionSyncService>(() => sessionSyncService);
+  });
+
+  tearDown(() async {
+    if (di.sl.isRegistered<SessionSyncService>()) {
+      await di.sl.unregister<SessionSyncService>();
+    }
   });
 
   Widget buildSubject(HistoryState historyState) {
@@ -328,6 +349,45 @@ void main() {
       await tester.pump();
 
       verify(() => historyBloc.add(const ClearDateSelectionEvent())).called(1);
+    });
+
+    testWidgets('pull to refresh syncs with the server before reloading', (
+      tester,
+    ) async {
+      final HistoryLoaded state = HistoryLoaded(
+        currentMonth: januaryMonth,
+        monthSets: const <DateTime, List<WorkoutSet>>{},
+        monthNutritionLogs: const <DateTime, List<NutritionLog>>{},
+      );
+      final Completer<SessionSyncActionResult> sync =
+          Completer<SessionSyncActionResult>();
+      when(
+        () => sessionSyncService.runManualRefresh(),
+      ).thenAnswer((_) => sync.future);
+
+      await tester.pumpWidget(buildSubject(state));
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.byType(HistoryCalendarWidget),
+        const Offset(0, 300),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      verify(() => sessionSyncService.runManualRefresh()).called(1);
+      verifyNever(() => historyBloc.add(const RefreshCurrentMonthEvent()));
+
+      sync.complete(
+        const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'manual refresh completed successfully',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      verify(() => historyBloc.add(const RefreshCurrentMonthEvent())).called(1);
     });
   });
 }

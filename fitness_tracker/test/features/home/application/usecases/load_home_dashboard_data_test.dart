@@ -12,6 +12,7 @@ import 'package:fitness_tracker/features/home/application/models/home_dashboard_
 import 'package:fitness_tracker/features/home/application/usecases/load_home_dashboard_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import '../../../../integration/support/fake_clock.dart';
 
 class MockGetLogsForDate extends Mock implements GetLogsForDate {}
 
@@ -133,6 +134,44 @@ void main() {
 
   // "falls back to empty muscle counts for guest sessions" removed:
   // guest sessions no longer exist.
+
+  test('the weekly muscle load runs from Monday 00:00 to the end of today, '
+      'so a set dated later today (21:00) is counted', () async {
+    // Thursday 2026-03-19, 10:00 — earlier than the 21:00 set.
+    final LoadHomeDashboardData clockedUsecase = LoadHomeDashboardData(
+      getLogsForDate: mockGetLogsForDate,
+      getDailyMacros: mockGetDailyMacros,
+      muscleLoadResolver: mockMuscleLoadResolver,
+      appSessionRepository: mockAppSessionRepository,
+      clock: FakeClock(now),
+    );
+    stubSuccessfulCoreLoads();
+    when(
+      () => mockGetLogsForDate(any()),
+    ).thenAnswer((_) async => const Right(<NutritionLog>[]));
+    when(
+      () => mockGetDailyMacros(any()),
+    ).thenAnswer((_) async => Right(dailyMacros));
+
+    await clockedUsecase();
+
+    final DateTime monday = DateTime(2026, 3, 16);
+    final DateTime endOfToday = DateTime(2026, 3, 19, 23, 59, 59, 999);
+    verify(
+      () => mockMuscleLoadResolver.getSetCountsByMuscle(
+        userId: 'user-1',
+        start: monday,
+        end: endOfToday,
+      ),
+    ).called(1);
+    verify(
+      () => mockMuscleLoadResolver.getTotalSetCount(
+        userId: 'user-1',
+        start: monday,
+        end: endOfToday,
+      ),
+    ).called(1);
+  });
 
   test('falls back to empty logs when logs loading fails', () async {
     stubSuccessfulCoreLoads();

@@ -102,14 +102,6 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
         }
 
         widget.onLoggedSuccess?.call(_selectedDate);
-
-        // Retain form values — start a short cooldown to prevent accidental
-        // double-taps while the bloc processes the previous set.
-        setState(() => _logCooldownActive = true);
-        _logCooldownTimer?.cancel();
-        _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
-          if (mounted) setState(() => _logCooldownActive = false);
-        });
       }
     });
   }
@@ -145,20 +137,22 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
       builder: (BuildContext context, WorkoutState workoutState) {
         return BlocBuilder<ExerciseBloc, ExerciseState>(
           builder: (BuildContext context, ExerciseState exerciseState) {
-            if (exerciseState is ExerciseInitial ||
-                exerciseState is ExerciseLoading) {
+            // Every ExerciseState carries the last loaded list, so a Library
+            // reload or save never blanks the picker. The spinner and the
+            // error state are only for when there is no list yet.
+            final List<Exercise> exercises = exerciseState.exercises;
+
+            if (exercises.isEmpty &&
+                (exerciseState is ExerciseInitial ||
+                    exerciseState is ExerciseLoading)) {
               return const Center(
                 child: CircularProgressIndicator(color: LiftColors.actionTint),
               );
             }
 
-            if (exerciseState is ExerciseError) {
+            if (exercises.isEmpty && exerciseState is ExerciseError) {
               return _buildErrorState(context, exerciseState.message);
             }
-
-            final List<Exercise> exercises = exerciseState is ExercisesLoaded
-                ? exerciseState.exercises
-                : <Exercise>[];
 
             if (exercises.isEmpty) {
               return _buildEmptyExercisesState(context);
@@ -589,6 +583,18 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
     );
 
     context.read<WorkoutBloc>().add(AddWorkoutSetEvent(workoutSet));
+    _startLogCooldown();
+  }
+
+  /// Retain form values — start a short cooldown to prevent accidental
+  /// double-taps. It starts on the tap: the bloc shows the set at once (no
+  /// loading state), so nothing else holds the button while the write runs.
+  void _startLogCooldown() {
+    setState(() => _logCooldownActive = true);
+    _logCooldownTimer?.cancel();
+    _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _logCooldownActive = false);
+    });
   }
 }
 

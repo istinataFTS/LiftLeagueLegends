@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/enums/sync_status.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/entities/entity_sync_metadata.dart';
@@ -13,6 +15,12 @@ abstract class BaseEntitySyncCoordinator<T> {
     required this.pendingSyncDeleteLocalDataSource,
   });
 
+  /// Background write-through uploads, chained so they reach the server in
+  /// the order the local writes happened. One chain for every entity type:
+  /// an exercise created just before a set that uses it is uploaded first,
+  /// which keeps the server's foreign keys satisfied.
+  static Future<void> _remoteWrites = Future<void>.value();
+
   bool get isRemoteSyncEnabled;
 
   EntitySyncDescriptor get descriptor;
@@ -20,6 +28,10 @@ abstract class BaseEntitySyncCoordinator<T> {
   String getEntityId(T entity);
 
   EntitySyncMetadata getSyncMetadata(T entity);
+
+  /// When [entity] was last changed locally. Compared before `markAsSynced`
+  /// to tell whether the row changed while its upload was in flight.
+  DateTime getUpdatedAt(T entity);
 
   T buildAddedLocalEntity(T entity, DateTime now);
 
@@ -104,6 +116,9 @@ abstract class BaseEntitySyncCoordinator<T> {
         getSyncMetadata(localEntity).status != SyncStatus.localOnly;
   }
 
+  /// Writes [entity] locally, then starts its upload in the background.
+  /// Returns once the local insert has landed; the row stays
+  /// `pendingUpload` until the upload marks it synced.
   Future<void> persistAdded(T entity) async {
     final localEntity = buildAddedLocalEntity(entity, DateTime.now());
 
@@ -113,24 +128,19 @@ abstract class BaseEntitySyncCoordinator<T> {
       return;
     }
 
-    try {
-      final remoteEntity = await upsertRemote(localEntity);
-      final remoteMetadata = getSyncMetadata(remoteEntity);
-
-      await markAsSynced(
-        localId: getEntityId(localEntity),
-        serverId: remoteMetadata.serverId ?? getEntityId(remoteEntity),
-        syncedAt: DateTime.now(),
-      );
-    } catch (error, stackTrace) {
-      _logSyncFailure('upload', getEntityId(localEntity), error, stackTrace);
-      await markAsPendingUpload(
-        getEntityId(localEntity),
-        errorMessage: error.toString(),
-      );
-    }
+    final String localId = getEntityId(localEntity);
+    _startRemoteWrite(
+      () => _pushWrite(
+        localEntity,
+        operation: 'upload',
+        markPending: (errorMessage) =>
+            markAsPendingUpload(localId, errorMessage: errorMessage),
+      ),
+    );
   }
 
+  /// Writes [entity] locally, then starts its upload in the background.
+  /// Returns once the local update has landed.
   Future<void> persistUpdated(T entity) async {
     final existingLocal = await getLocalById(getEntityId(entity));
     final wasPreviouslySynced = existingLocal != null
@@ -149,31 +159,21 @@ abstract class BaseEntitySyncCoordinator<T> {
       return;
     }
 
-    try {
-      final remoteEntity = await upsertRemote(localEntity);
-      final remoteMetadata = getSyncMetadata(remoteEntity);
-
-      await markAsSynced(
-        localId: getEntityId(localEntity),
-        serverId: remoteMetadata.serverId ?? getEntityId(remoteEntity),
-        syncedAt: DateTime.now(),
-      );
-    } catch (error, stackTrace) {
-      _logSyncFailure('update', getEntityId(localEntity), error, stackTrace);
-      if (wasPreviouslySynced) {
-        await markAsPendingUpdate(
-          getEntityId(localEntity),
-          errorMessage: error.toString(),
-        );
-      } else {
-        await markAsPendingUpload(
-          getEntityId(localEntity),
-          errorMessage: error.toString(),
-        );
-      }
-    }
+    final String localId = getEntityId(localEntity);
+    _startRemoteWrite(
+      () => _pushWrite(
+        localEntity,
+        operation: 'update',
+        markPending: (errorMessage) => wasPreviouslySynced
+            ? markAsPendingUpdate(localId, errorMessage: errorMessage)
+            : markAsPendingUpload(localId, errorMessage: errorMessage),
+      ),
+    );
   }
 
+  /// Marks the row deleted locally (or removes a never-synced row), then
+  /// flushes queued remote deletes in the background. Returns once the
+  /// local change has landed.
   Future<void> persistDeleted(String id) async {
     final existingLocal = await getLocalById(id);
     if (existingLocal == null) {
@@ -200,7 +200,7 @@ abstract class BaseEntitySyncCoordinator<T> {
       return;
     }
 
-    await flushPendingDeletes();
+    _startRemoteWrite(_flushPendingDeletesInBackground);
   }
 
   // ---------------------------------------------------------------------------
@@ -304,6 +304,10 @@ abstract class BaseEntitySyncCoordinator<T> {
       return;
     }
 
+    // Let write-through uploads that are still in flight finish first, so
+    // this push never races an older copy of the same row to the server.
+    await _remoteWrites;
+
     final pendingEntities = await getPendingSyncEntities();
     final List<String> failedUpsertEntityIds = <String>[];
 
@@ -314,18 +318,16 @@ abstract class BaseEntitySyncCoordinator<T> {
 
       try {
         final remoteEntity = await upsertRemote(entity);
-        final remoteMetadata = getSyncMetadata(remoteEntity);
-
-        await markAsSynced(
-          localId: getEntityId(entity),
-          serverId: remoteMetadata.serverId ?? getEntityId(remoteEntity),
-          syncedAt: DateTime.now(),
-        );
+        await _markSyncedIfUnchanged(entity, remoteEntity);
       } catch (error, stackTrace) {
         failedUpsertEntityIds.add(getEntityId(entity));
 
         _logSyncFailure('push', getEntityId(entity), error, stackTrace);
-        await _markEntitySyncFailure(entity, errorMessage: error.toString());
+        await _recordPushFailure(
+          'push',
+          getEntityId(entity),
+          () => _markEntitySyncFailure(entity, errorMessage: error.toString()),
+        );
       }
     }
 
@@ -367,6 +369,124 @@ abstract class BaseEntitySyncCoordinator<T> {
     }
 
     return failedDeleteEntityIds;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Background write-through
+  // ---------------------------------------------------------------------------
+
+  /// Starts [push] after every write-through upload queued before it,
+  /// without making the caller wait: the local write has already landed,
+  /// and the row stays pending until [push] marks it synced.
+  ///
+  /// This is not the startup fire-and-forget that KNOWN_ISSUES.md
+  /// `#fire-and-forget-futures-in-startup-cause-race-conditions` forbids:
+  /// - it runs after a user write, never during DI bootstrap, so nothing
+  ///   reads state that is still being initialised;
+  /// - [push] catches every error and leaves the row pending for the next
+  ///   sync. The `catchError` below only keeps the chain alive if a later
+  ///   change breaks that rule;
+  /// - ordering is guarded twice: the chain keeps uploads in write order,
+  ///   and [_markSyncedIfUnchanged] skips `markAsSynced` when the row moved
+  ///   on while its upload was in flight.
+  void _startRemoteWrite(Future<void> Function() push) {
+    final Future<void> next = _remoteWrites.then((_) => push()).catchError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      AppLogger.warning(
+        'Background ${descriptor.entityLabel} write threw past its own '
+        'error handling; the next sync retries it',
+        category: 'sync',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    });
+    _remoteWrites = next;
+    unawaited(next);
+  }
+
+  /// Uploads [pushed] and records the outcome. Never throws.
+  Future<void> _pushWrite(
+    T pushed, {
+    required String operation,
+    required Future<void> Function(String errorMessage) markPending,
+  }) async {
+    final String localId = getEntityId(pushed);
+
+    try {
+      final T remoteEntity = await upsertRemote(pushed);
+      await _markSyncedIfUnchanged(pushed, remoteEntity);
+    } catch (error, stackTrace) {
+      _logSyncFailure(operation, localId, error, stackTrace);
+      await _recordPushFailure(
+        operation,
+        localId,
+        () => markPending(error.toString()),
+      );
+    }
+  }
+
+  /// Marks [pushed] synced unless the local row moved on while it was being
+  /// uploaded: edited again (a different `updatedAt`), deleted, or queued
+  /// for delete. Such a row keeps its pending status, so the next push
+  /// uploads the newer copy.
+  Future<void> _markSyncedIfUnchanged(T pushed, T remoteEntity) async {
+    final String localId = getEntityId(pushed);
+    final T? current = await getLocalById(localId);
+
+    if (current == null ||
+        getSyncMetadata(current).status == SyncStatus.pendingDelete ||
+        !getUpdatedAt(current).isAtSameMomentAs(getUpdatedAt(pushed))) {
+      AppLogger.info(
+        'Skipped markAsSynced for ${descriptor.entityLabel} id=$localId: '
+        'the row changed while its upload was in flight',
+        category: 'sync',
+      );
+      return;
+    }
+
+    final EntitySyncMetadata remoteMetadata = getSyncMetadata(remoteEntity);
+    await markAsSynced(
+      localId: localId,
+      serverId: remoteMetadata.serverId ?? getEntityId(remoteEntity),
+      syncedAt: DateTime.now(),
+    );
+  }
+
+  /// Records a failed upload on the row, unless the row was deleted, or
+  /// queued for delete, while the upload was in flight: marking it pending
+  /// again would bring it back on screen and upload it again. Never throws.
+  Future<void> _recordPushFailure(
+    String operation,
+    String localId,
+    Future<void> Function() markPending,
+  ) async {
+    try {
+      final T? current = await getLocalById(localId);
+      if (current == null ||
+          getSyncMetadata(current).status == SyncStatus.pendingDelete) {
+        return;
+      }
+
+      await markPending();
+    } catch (error, stackTrace) {
+      _logSyncFailure('$operation bookkeeping', localId, error, stackTrace);
+    }
+  }
+
+  Future<void> _flushPendingDeletesInBackground() async {
+    try {
+      await flushPendingDeletes();
+    } catch (error, stackTrace) {
+      AppLogger.warning(
+        'Background delete flush for ${descriptor.entityLabel} failed; '
+        'the deletes stay queued for the next sync',
+        category: 'sync',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   /// Logs the *underlying* cause of a per-entity sync failure.

@@ -14,6 +14,7 @@ import 'auth_gate.dart';
 import 'auth_session_shell.dart';
 import 'listeners/app_domain_effects_listener.dart';
 import 'listeners/sync_completion_listener.dart';
+import 'reauth_banner.dart';
 import 'routes/app_router.dart';
 import 'startup/app_startup_listener.dart';
 
@@ -61,7 +62,9 @@ class FitnessTrackerApp extends StatelessWidget {
             home: const AuthGate(
               authenticatedChild: AppStartupListener(
                 child: AppDomainEffectsListener(
-                  child: SyncCompletionListener(child: BottomNavigation()),
+                  child: SyncCompletionListener(
+                    child: ReauthBanner(child: BottomNavigation()),
+                  ),
                 ),
               ),
             ),

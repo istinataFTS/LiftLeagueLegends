@@ -13,6 +13,11 @@ class SignUpResult {
 abstract class AuthRemoteDataSource {
   bool get isConfigured;
 
+  /// Fires when the server login changes: sign-in, sign-out (including
+  /// gotrue dropping a session it could not refresh), token refresh, or a
+  /// user update. Carries no data; listeners re-read the session.
+  Stream<void> get onAuthStateChanged;
+
   Future<AppUser?> getCurrentUser();
   Future<AppUser> signInWithEmail({
     required String email,

@@ -1,3 +1,4 @@
+import '../../../core/constants/app_constants.dart';
 import '../../../core/errors/sync_exceptions.dart';
 import '../../../core/utils/date_serialization.dart';
 import '../../../domain/entities/workout_set.dart';
@@ -110,7 +111,7 @@ class SupabaseWorkoutSetRemoteDataSource implements WorkoutSetRemoteDataSource {
       final dynamic data = await query.order('updated_at', ascending: false);
       final rows = _asMapList(data);
       return rows.map(_mapRowToEntity).toList();
-    });
+    }, timeout: AppConstants.remoteBulkRequestTimeout);
   }
 
   @override

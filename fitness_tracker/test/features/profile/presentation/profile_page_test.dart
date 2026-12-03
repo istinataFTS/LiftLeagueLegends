@@ -59,6 +59,15 @@ void main() {
     when(
       () => userProfileRepository.getProfile(any()),
     ).thenAnswer((_) async => const Left(CacheFailure('no profile')));
+
+    // ProfileCubit subscribes to session changes in its constructor and
+    // reads the phone's profile copy before the server's.
+    when(
+      () => repository.watchSessionChanges(),
+    ).thenAnswer((_) => const Stream<void>.empty());
+    when(
+      () => userProfileRepository.getCachedProfile(any()),
+    ).thenAnswer((_) async => const Right(null));
   });
 
   tearDown(() async {
@@ -258,6 +267,96 @@ void main() {
     expect(
       find.text('manual refresh failed: session is not authenticated'),
       findsOneWidget,
+    );
+  });
+
+  group('sign-out confirmation', () {
+    setUp(() {
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async => const Right(
+          AppSession(
+            user: AppUser(id: 'user-1', email: 'marin@test.com'),
+          ),
+        ),
+      );
+      when(() => authSessionService.signOut()).thenAnswer(
+        (_) async => const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'sign-out completed successfully',
+        ),
+      );
+    });
+
+    testWidgets('signs out directly when every change has synced', (
+      WidgetTester tester,
+    ) async {
+      when(
+        () => sessionSyncService.countUnsyncedChanges(),
+      ).thenAnswer((_) async => 0);
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      verify(() => authSessionService.signOut()).called(1);
+    });
+
+    testWidgets(
+      'asks first when changes have not synced; Cancel keeps the user signed in',
+      (WidgetTester tester) async {
+        when(
+          () => sessionSyncService.countUnsyncedChanges(),
+        ).thenAnswer((_) async => 3);
+
+        await tester.pumpWidget(buildSubject());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(
+          find.text(
+            "3 changes haven't synced and will be lost. Sign out anyway?",
+          ),
+          findsOneWidget,
+        );
+        verifyNever(() => authSessionService.signOut());
+
+        await tester.tap(find.byKey(ProfilePage.signOutCancelButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        verifyNever(() => authSessionService.signOut());
+      },
+    );
+
+    testWidgets(
+      'signs out after the user confirms; one change reads singular',
+      (WidgetTester tester) async {
+        when(
+          () => sessionSyncService.countUnsyncedChanges(),
+        ).thenAnswer((_) async => 1);
+
+        await tester.pumpWidget(buildSubject());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            "1 change hasn't synced and will be lost. Sign out anyway?",
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(ProfilePage.signOutConfirmButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        verify(() => authSessionService.signOut()).called(1);
+      },
     );
   });
 }

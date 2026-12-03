@@ -68,6 +68,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 5. [muscle-map-needs-rebuild-after-background-sync](#muscle-map-needs-rebuild-after-background-sync)
 6. [pre-auth-write-through-must-skip-remote-push](#pre-auth-write-through-must-skip-remote-push)
 7. [timestamps-must-round-trip-as-utc-not-naive-local](#timestamps-must-round-trip-as-utc-not-naive-local)
+8. [set-logging-blocked-by-stimulus-rebuild-and-awaited-upload](#set-logging-blocked-by-stimulus-rebuild-and-awaited-upload)
 
 ### Database
 
@@ -110,6 +111,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 8. [muscle-stimulus-rebuild-dst-day-iteration](#muscle-stimulus-rebuild-dst-day-iteration)
 9. [full-width-elevated-button-crashes-inside-a-row](#full-width-elevated-button-crashes-inside-a-row)
 10. [body-overlays-are-registered-to-the-base-arts-ink-box](#body-overlays-are-registered-to-the-base-arts-ink-box)
+11. [app-would-not-open-offline-identity-tied-to-gotrue-session](#app-would-not-open-offline-identity-tied-to-gotrue-session)
 
 ---
 
@@ -324,6 +326,40 @@ the `fetchSince('updated_at', …)` cursor and the local SQLite string range bou
 - `lib/data/models/workout_set_model.dart`, `lib/data/dtos/supabase/supabase_workout_set_dto.dart`
 - `lib/data/repositories/workout_set_repository_impl.dart:126-130` — the filter that surfaced it
 - PR `#NN` — fix
+
+---
+
+### set-logging-blocked-by-stimulus-rebuild-and-awaited-upload
+
+- **Severity:** High
+- **Status:** Resolved-but-monitor
+- **First observed:** 2026-12-02
+- **Last verified:** 2026-12-02
+- **Area:** sync
+
+**Symptom**
+
+Tapping "Log set" froze the Log screen behind a spinner, longer the more history the user had and longer again on a slow connection. The new set, the counts and the PR badge only appeared once the whole write chain had finished, and the weekly list then reloaded a second time.
+
+**Root cause**
+
+`WorkoutBloc` emitted `WorkoutLoading` and awaited the full chain. `BaseEntitySyncCoordinator.persistAdded` awaited the Supabase upload before returning. `RebuildMuscleStimulusFromWorkoutHistory` then re-derived every stimulus row from the whole set history and wrote them one awaited insert at a time — about 6,500 inserts after a year of history. The PR badge loaded the full history to find one exercise's sets, and `AppDomainEffectsListener` dispatched a duplicate weekly reload after the add handler had already reloaded.
+
+**Workaround / fix**
+
+1. `WorkoutBloc`'s add handler never emits `WorkoutLoading`: the loaded state updates at once (a set dated before this week is saved without joining the weekly list) and is reverted, with an error, if the write fails. Edit and delete live in `HistoryBloc`, which never blocked.
+2. `persistAdded` / `persistUpdated` / `persistDeleted` write locally and start the remote push without waiting for it. Uploads run one at a time, in write order, on a queue shared by every entity type. `markAsSynced` is skipped when the local row's `updatedAt` changed while the push was in flight, so a quick edit is never marked synced without being uploaded, and a failed upload never revives a row queued for delete.
+3. The rebuild writes through `MuscleStimulusRepository.replaceStimulusForUser` — one SQLite transaction that deletes the user's rows and batch-inserts the new ones.
+4. The PR badge reads one exercise's sets through `WorkoutSetRepository.getSetsByExerciseId` (local `WHERE exercise_id = ?`), and the duplicate weekly reload is gone.
+
+Do not put an awaited upload or a per-row stimulus write back on the logging path.
+
+**References**
+
+- `lib/features/log/application/workout_bloc.dart` — optimistic add
+- `lib/data/sync/base_entity_sync_coordinator.dart` — background push and the `markAsSynced` guard
+- `lib/data/datasources/local/muscle_stimulus_local_datasource.dart` — `replaceStimulusForUser`
+- `docs/superpowers/specs/2026-12-02-offline-first-startup-design.md` — sections 6.2 and 6.3
 
 ---
 
@@ -797,27 +833,28 @@ After changing any `--dart-define` value, run a full `flutter run` (not hot rest
 ### supabase-disabled-by-default
 
 - **Severity:** Low
-- **Status:** Active
+- **Status:** Resolved-but-monitor
 - **First observed:** 2026-05-14
-- **Last verified:** 2026-05-23
+- **Last verified:** 2026-12-02
 - **Area:** platform
 
 **Symptom**
 
-The app runs, exercises and meals load from local SQLite, but sync never triggers. No error is shown — the app silently operates in offline-only mode.
+The app runs, exercises and meals load from local SQLite, but sync never triggers and no error is shown — the app silently runs local-only. Since commit `c658ef9` this only happens in a build made with `--dart-define=ENABLE_SUPABASE=false`.
 
 **Root cause**
 
-`ENABLE_SUPABASE=false` is the compile-time default. Without `--dart-define=ENABLE_SUPABASE=true` (plus `SUPABASE_URL` and `SUPABASE_ANON_KEY`), the Supabase client is never initialised and sync never starts.
+`ENABLE_SUPABASE` used to default to `false`, so a plain `flutter run` never initialised the Supabase client. Commit `c658ef9` (PR `#196`) made `EnvConfig.enableSupabase` default to `true` and baked the production project into `EnvConfig.supabaseUrl` / `EnvConfig.supabaseAnonKey`, so a plain `flutter run` now connects to the shared backend.
 
 **Workaround / fix**
 
-To run with a real Supabase backend, pass all three `--dart-define` flags on `flutter run`. See `CLAUDE.md` for the full command. The `.env.local` file in `supabase/` holds the correct values for the local stack.
+Normal runs need no flags. To run with no backend, build with `--dart-define=ENABLE_SUPABASE=false` — CI's `flutter test` step does exactly that. To point at a local stack or another project, override `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `dart_defines.json` (see `CLAUDE.md`). A signed-in user whose server login lapsed is a different case: the app stays open with sync paused — see `app-would-not-open-offline-identity-tied-to-gotrue-session`.
 
 **References**
 
-- `lib/config/env_config.dart` — `EnvConfig.enableSupabase`
+- `lib/config/env_config.dart` — `EnvConfig.enableSupabase`, `EnvConfig.isSupabaseConfigured`
 - `CLAUDE.md` — Flutter compile-time config section
+- Commit `c658ef9` — production defaults baked in
 
 ---
 
@@ -1009,7 +1046,7 @@ End-user workaround: restart the app after signing in — the session is already
 - **Severity:** Medium
 - **Status:** Resolved-but-monitor
 - **First observed:** 2026-06-02
-- **Last verified:** 2026-06-02
+- **Last verified:** 2026-12-02
 - **Area:** other
 
 **Symptom**
@@ -1022,14 +1059,15 @@ On launching while already signed in, the sign-in page is visible for roughly on
 
 **Workaround / fix**
 
-Derive a three-way status from `ProfileState`: `hasLoaded == false` → a neutral `AuthLoadingView` splash; `hasLoaded && session != null` → the authenticated child; `hasLoaded && session == null` → `SignInPage`. `loadProfile()` sets `hasLoaded: true` in both its success and failure branches, so the splash always resolves and never hangs. Do not reset `hasLoaded` on resume — the splash must only appear at cold start.
+Derive a three-way status from `ProfileState`: `hasLoaded == false` → a neutral `AuthLoadingView` splash; `hasLoaded && session != null` → the authenticated child; `hasLoaded && session == null` → `SignInPage`. `ProfileCubit._loadProfile` sets `hasLoaded: true` as soon as the local session lookup returns, and on its failure branch too. It no longer waits on the profile: that loads afterwards from the phone copy and then from the server in the background. So the splash resolves without any network call and never hangs offline. Do not reset `hasLoaded` on resume — the splash must only appear at cold start. Do not make the splash wait on a server call again.
 
 **References**
 
 - `lib/app/auth_gate.dart`, `lib/app/auth_loading_view.dart`
-- `lib/features/profile/application/profile_cubit.dart:287-318` — `hasLoaded` set in both branches
+- `lib/features/profile/application/profile_cubit.dart` — `_loadProfile` emits `hasLoaded` right after the local session lookup
 - `test/app/auth_gate_test.dart` — resolving + cold-start regression tests
 - PR `#107` — fix
+- `docs/superpowers/specs/2026-12-02-offline-first-startup-design.md` — section 2, fast start
 
 ---
 
@@ -1117,3 +1155,41 @@ Every raster under `assets/images/body/` shares a 440x956 canvas, and each overl
 - `lib/features/home/presentation/widgets/body_visual_widget.dart` — `_canvas` and `_figureInk`, the crop the bounds feed
 - `lib/features/home/presentation/mappers/home_view_data_mapper.dart` — `_backBodyAssetMap`, correct throughout
 - Commit `2aaca8a` — moved the base without the overlays
+
+---
+
+### app-would-not-open-offline-identity-tied-to-gotrue-session
+
+- **Severity:** Critical
+- **Status:** Resolved-but-monitor
+- **First observed:** 2026-12-02
+- **Last verified:** 2026-12-02
+- **Area:** other
+
+**Symptom**
+
+A signed-in user could not reliably open the app without a working connection to Supabase. On Wi-Fi without internet, or against a server that never answered, the splash (`AuthLoadingView`) spun forever. After the server rejected a token refresh, the user landed on `SignInPage`, which cannot work offline. Signing out offline failed halfway and left the app's own session behind.
+
+**Root cause**
+
+1. `AppSessionRepositoryImpl.getCurrentSession` trusted only gotrue's in-memory `auth.currentUser` whenever remote auth was configured (always, in production builds) and threw `MissingUserContextException` when it was null, ignoring the `session.user` row persisted in `app_metadata`. gotrue drops its session when a refresh gets a non-5xx error (revoked refresh token, paused or misconfigured project).
+2. `ProfileCubit._loadProfile` awaited the remote-only `UserProfileRepository.getProfile` before emitting `hasLoaded: true`, and no server request had a timeout (`AppConstants.networkTimeout` was defined but unused).
+3. gotrue's `signOut()` removes its local session before the network call. When that call threw, `SessionSyncServiceImpl.signOut` treated it as failure and never cleared the app's own session.
+
+**Workaround / fix**
+
+1. Identity comes from the phone. gotrue has no user but `session.user` exists → `AppSession(needsReauthentication: true)`: the user stays in the app, sync is skipped with reason `sign in again to sync`, and `ReauthBanner` offers a sign-in that keeps the email locked. Only the user's own sign-out leads to `SignInPage`.
+2. The splash resolves on the local session lookup. The profile loads from the phone copy (`AppMetadataKeys.cachedUserProfile`), then refreshes from the server in the background.
+3. `RemoteDatasourceGuard.run` stops every server request after `AppConstants.remoteRequestTimeout` (10 s); full-table sync pulls (`fetchSince`) get `AppConstants.remoteBulkRequestTimeout` (60 s).
+4. Sign-out logs a remote error and still clears the session and the owner's local data. When changes have not synced, a dialog warns first.
+
+Do not put a network call back on the cold-start path, and do not treat a null gotrue user as signed out while `session.user` exists.
+
+**References**
+
+- `lib/data/repositories/app_session_repository_impl.dart` — `getCurrentSession`, the identity table
+- `lib/features/profile/application/profile_cubit.dart` — `_loadProfile`
+- `lib/data/datasources/remote/remote_datasource_guard.dart` — request timeout
+- `lib/core/session/session_sync_service_impl.dart` — offline sign-out, `countUnsyncedChanges`
+- `lib/app/reauth_banner.dart` — "Sign in again to sync" notice
+- `docs/superpowers/specs/2026-12-02-offline-first-startup-design.md` — sections 1–5

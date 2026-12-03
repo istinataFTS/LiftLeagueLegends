@@ -7,6 +7,8 @@ import '../config/app_sync_policy.dart';
 import '../enums/sync_trigger.dart';
 import '../errors/sync_exceptions.dart';
 import '../logging/app_logger.dart';
+import '../time/clock.dart';
+import '../time/system_clock.dart';
 import 'initial_cloud_migration_coordinator.dart';
 import 'post_sync_hook.dart';
 import 'remote_sync_availability.dart';
@@ -20,8 +22,28 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
   final InitialCloudMigrationCoordinator initialCloudMigrationCoordinator;
   final List<SyncFeature> features;
   final List<PostSyncHook> postSyncHooks;
+  final Clock clock;
+
+  /// `lastCloudSyncAt` is recorded this long before the sync *started*, so
+  /// rows another device wrote during the sync, or within clock skew, are
+  /// pulled again by the next `since` query. The pull is an idempotent
+  /// upsert and the merge keeps local pending edits, so the overlap is
+  /// harmless.
+  static const Duration watermarkMargin = Duration(minutes: 5);
+
+  /// An app-resume sync is skipped when the last successful sync finished
+  /// less than this long ago, so unlocking the phone repeatedly doesn't
+  /// pull and refresh every screen each time. Other triggers are unaffected.
+  static const Duration resumeDebounce = Duration(minutes: 2);
+
+  static const String resumeDebouncedMessage =
+      'last sync finished less than 2 minutes ago';
 
   bool _isSyncing = false;
+
+  /// Clock time the last successful sync finished. In memory only: a cold
+  /// start always syncs.
+  DateTime? _lastSuccessfulSyncFinishedAt;
 
   /// Broadcast so the stream can outlive individual listeners: the
   /// orchestrator is an app-lifetime singleton while UI listeners are
@@ -39,6 +61,7 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
     required this.initialCloudMigrationCoordinator,
     required this.features,
     this.postSyncHooks = const <PostSyncHook>[],
+    this.clock = const SystemClock(),
   });
 
   @override
@@ -75,6 +98,20 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
       );
     }
 
+    if (trigger == SyncTrigger.appResume && _finishedRecently()) {
+      AppLogger.info(
+        'Sync orchestration skipped for $trigger: $resumeDebouncedMessage',
+        category: 'sync',
+      );
+
+      return SyncRunResult(
+        status: SyncRunStatus.skipped,
+        trigger: trigger,
+        message: resumeDebouncedMessage,
+      );
+    }
+
+    final DateTime syncStartedAt = clock.now();
     _isSyncing = true;
 
     try {
@@ -113,10 +150,10 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
           }
 
           if (session.requiresInitialCloudMigration) {
-            return _runInitialMigration(trigger, session);
+            return _runInitialMigration(trigger, session, syncStartedAt);
           }
 
-          return _runFeatureSync(trigger, session);
+          return _runFeatureSync(trigger, session, syncStartedAt);
         },
       );
     } finally {
@@ -127,6 +164,7 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
   Future<SyncRunResult> _runInitialMigration(
     SyncTrigger trigger,
     AppSession session,
+    DateTime syncStartedAt,
   ) async {
     AppLogger.info(
       'Initial cloud migration orchestration started for $trigger',
@@ -138,7 +176,7 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
 
     switch (migrationResult.status) {
       case InitialCloudMigrationStatus.completed:
-        await _recordSuccessfulCloudSync();
+        await _recordSuccessfulCloudSync(syncStartedAt);
 
         // Every migration step pulls remote rows for its feature, so a
         // completed migration is equivalent to a full pull across all
@@ -213,6 +251,7 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
   Future<SyncRunResult> _runFeatureSync(
     SyncTrigger trigger,
     AppSession session,
+    DateTime syncStartedAt,
   ) async {
     AppLogger.info('Sync orchestration started for $trigger', category: 'sync');
 
@@ -282,7 +321,7 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
       );
     }
 
-    await _recordSuccessfulCloudSync();
+    await _recordSuccessfulCloudSync(syncStartedAt);
 
     return SyncRunResult(
       status: SyncRunStatus.completed,
@@ -362,9 +401,17 @@ class SyncOrchestratorImpl implements SyncOrchestrator {
     return error.toString();
   }
 
-  Future<void> _recordSuccessfulCloudSync() async {
+  bool _finishedRecently() {
+    final DateTime? finishedAt = _lastSuccessfulSyncFinishedAt;
+    return finishedAt != null &&
+        clock.now().difference(finishedAt) < resumeDebounce;
+  }
+
+  Future<void> _recordSuccessfulCloudSync(DateTime syncStartedAt) async {
+    _lastSuccessfulSyncFinishedAt = clock.now();
+
     final recordSyncResult = await appSessionRepository
-        .recordSuccessfulCloudSync(DateTime.now());
+        .recordSuccessfulCloudSync(syncStartedAt.subtract(watermarkMargin));
 
     recordSyncResult.fold(
       (failure) {

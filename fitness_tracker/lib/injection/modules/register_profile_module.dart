@@ -16,7 +16,10 @@ void registerProfileModule(GetIt sl) {
   );
 
   sl.registerLazySingleton<UserProfileRepository>(
-    () => UserProfileRepositoryImpl(remoteDataSource: sl()),
+    () => UserProfileRepositoryImpl(
+      remoteDataSource: sl(),
+      localDataSource: sl(),
+    ),
   );
 
   // Factory so each BlocProvider gets a fresh instance. At app level this means

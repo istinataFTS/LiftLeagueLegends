@@ -5,10 +5,12 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/calendar_constants.dart';
+import '../../../core/session/session_sync_service.dart';
 import '../../../core/themes/lift_theme.dart';
 import '../../../core/utils/error_handler.dart';
 import '../../../core/utils/week_date_utils.dart';
 import '../../../domain/entities/app_settings.dart';
+import '../../../injection/injection_container.dart' as di;
 import 'bloc/history_bloc.dart';
 import 'bloc/history_effect.dart';
 import 'bloc/history_event.dart';
@@ -145,6 +147,10 @@ class _HistoryPageState extends State<HistoryPage> {
       child: RefreshIndicator(
         color: LiftColors.actionTint,
         onRefresh: () async {
+          // A real sync first (screens read only the phone's copy), then
+          // the reload. A skipped or failed sync still reloads.
+          await di.sl<SessionSyncService>().runManualRefresh();
+          if (!context.mounted) return;
           context.read<HistoryBloc>().add(const RefreshCurrentMonthEvent());
         },
         child: SingleChildScrollView(

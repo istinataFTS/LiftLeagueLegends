@@ -3,7 +3,7 @@
 - **Pattern:** BLoC (Business Logic Component)
 - **Canonical file:** `lib/features/log/application/workout_bloc.dart`
 - **Locked by:** commit `5042902` — last substantial shape change; `BlocEffectsMixin` wiring and the `_loadWeeklySetsData` helper were both in place at this commit
-- **Last verified:** 2026-05-31
+- **Last verified:** 2026-12-02
 - **Related references:** [[use_case]], [[bloc_test]], [[injection_module]]
 - **Companion playbook:** _(to be added by Adoption 05: `.claude/skills/add-bloc-effect.md`)_
 - **Embodied conventions:**
@@ -40,15 +40,15 @@
 
 `workout_bloc.dart:86-102` — `WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState> with BlocEffectsMixin<WorkoutState, WorkoutUiEffect>`. The `with BlocEffectsMixin` clause is the entire effects wiring — it gives the class `emitEffect(effect)` and exposes `bloc.effects` as a `Stream`. The constructor registers each event type with a private handler via `on<EventType>(_handler)`. Never pass a lambda directly to `on<>` — extract a method so the handler is named and independently testable.
 
-### Write handler with effect (lines 104–154)
+### Write handler with effect
 
-`workout_bloc.dart:104-154` — `_onAddWorkoutSet` is the canonical write-path handler. Sequence:
-1. `emit(WorkoutLoading())` — optimistic loading state.
+`_onAddWorkoutSet` is the canonical write-path handler. Sequence:
+1. Emit the optimistic `WorkoutLoaded` straight away: the new set is in the list, and the selected exercise's insight keeps its fatigue chips and gets the new count and, if the set beats it, the new PR (`GetExercisePersonalRecord.beats`). Never `WorkoutLoading` — the user keeps seeing their data while the write runs.
 2. Await the use case; fold on the result.
-3. On failure: `emit(WorkoutError(failure.message))` — done, no effect.
-4. On success: compute UI-display data (muscle groups), reload the list via `_loadWeeklySetsData`, then `emitEffect(WorkoutLoggedEffect(...))`.
+3. On failure: take the set back out by id, `emit(WorkoutError(...))` plus `emitEffect(WorkoutMutationFailedEffect(...))` so the error surfaces, then emit the reverted `WorkoutLoaded` so the list stays on screen.
+4. On success: compute UI-display data (muscle groups), reload the list via `_loadWeeklySetsData` (no loading state), then `emitEffect(WorkoutLoggedEffect(...))`.
 
-The effect is emitted **after** the state update (line 143 before 145), so the widget has already re-rendered with fresh data before the snackbar appears. Reversing this order can cause a flash of stale data behind the snackbar.
+The effect is emitted **after** the state update, so the widget has already re-rendered with fresh data before the snackbar appears. Reversing this order can cause a flash of stale data behind the snackbar.
 
 `workout_bloc.dart:127-136` — Note the non-fatal muscle-stimulus calculation: a `calculateMuscleStimulus` failure yields an empty list and logs a warning; it does not fail the whole handler. Distinguish between errors that must abort the flow (write failure) and errors that are tolerable degradations (display enrichment failure).
 
@@ -86,7 +86,8 @@ This keeps the architecture's directional flow (originator → router → target
 - [ ] **Effects are not states.** An effect is a fire-and-forget UI signal. If you need to persist information across rebuilds, it belongs in the state.
 - [ ] **`emitEffect(...)` after `emit(newState)`.** The widget should re-render with fresh state before the side effect (snackbar, navigation) fires.
 - [ ] **Register each event with `on<EventType>(_privateMethod)` in the constructor.** No inline lambdas — named handlers are independently testable and readable.
-- [ ] **Distinguish fatal from tolerable errors.** A write failure aborts and emits `WorkoutError`. A display-enrichment failure (like muscle stimulus) logs a warning and degrades gracefully — it does not abort the whole handler.
+- [ ] **Distinguish fatal from tolerable errors.** A write failure reverts the optimistic state and surfaces `WorkoutError` + `WorkoutMutationFailedEffect`. A display-enrichment failure (like muscle stimulus) logs a warning and degrades gracefully — it does not abort the whole handler.
+- [ ] **Writes are optimistic, never `Loading`.** Show the change first, persist behind it, revert by id on failure. A loading state is for a first load with nothing to show.
 - [ ] **Extract shared async sequences into private helpers** (`_loadWeeklySetsData`). If two handlers fetch the same data, one copy is the rule.
 - [ ] **`BlocEffectsMixin` closes the stream controller in `close()`.** Do not add a manual `@override Future<void> close()` unless you need to dispose additional resources — the mixin handles it.
 
