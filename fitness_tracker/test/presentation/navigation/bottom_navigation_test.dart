@@ -410,6 +410,24 @@ void main() {
     expect(barHeight(tester), shown);
   });
 
+  testWidgets('the pages either side are built while the page sits still', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
+
+    // Built off screen before the swipe that reveals it, so the swipe
+    // doesn't pay for building it.
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LogPage, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HistoryPage, skipOffstage: false), findsOneWidget);
+  });
+
   testWidgets('moving between pages leaves the pages already built alone', (
     WidgetTester tester,
   ) async {
