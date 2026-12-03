@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -54,6 +56,11 @@ class _BottomNavigationState extends State<BottomNavigation>
   /// Opens on Home, which is index 0 — the controller's own default.
   late final PageController _pageController = PageController();
 
+  /// How long a page has to sit still before the pages either side of it
+  /// are built: long enough to stay clear of the move that just landed.
+  static const Duration _warmUpDelay = Duration(milliseconds: 400);
+  Timer? _warmUpTimer;
+
   /// 1 = bar fully shown, 0 = fully collapsed below the bottom edge.
   late final AnimationController _barController = AnimationController(
     duration: _barMotion,
@@ -62,7 +69,14 @@ class _BottomNavigationState extends State<BottomNavigation>
   );
 
   @override
+  void initState() {
+    super.initState();
+    _scheduleNeighbourWarmUp();
+  }
+
+  @override
   void dispose() {
+    _warmUpTimer?.cancel();
     _pageController.dispose();
     _barController.dispose();
     super.dispose();
@@ -84,6 +98,7 @@ class _BottomNavigationState extends State<BottomNavigation>
       _visitedTabs.add(index);
     });
     _showBar();
+    _scheduleNeighbourWarmUp();
 
     if (!_pageController.hasClients) return;
 
@@ -116,12 +131,35 @@ class _BottomNavigationState extends State<BottomNavigation>
     // A page arriving under a hidden bar would leave no visible way back out
     // of it.
     _showBar();
+    _scheduleNeighbourWarmUp();
   }
 
-  /// Builds the pages either side of the current one the moment a horizontal
-  /// drag begins, so a swipe reveals the destination rather than the blank
-  /// placeholder an unvisited index renders. No data is dispatched here —
-  /// that waits until the swipe settles on the page.
+  /// Builds the pages either side of the current one once it has sat still
+  /// for [_warmUpDelay], while the user is reading it. Building a page for
+  /// the first time takes 20-50 ms, which the next swipe would otherwise pay
+  /// in dropped frames. The [PageView] keeps one page either side laid out
+  /// (`allowImplicitScrolling`), so a page marked visited here is built off
+  /// screen straight away.
+  void _scheduleNeighbourWarmUp() {
+    _warmUpTimer?.cancel();
+    _warmUpTimer = Timer(_warmUpDelay, () {
+      if (!mounted) return;
+      final bool moving =
+          _pageController.hasClients &&
+          _pageController.position.isScrollingNotifier.value;
+      if (moving) {
+        _scheduleNeighbourWarmUp();
+        return;
+      }
+      _prepareNeighbours();
+    });
+  }
+
+  /// Builds the pages either side of the current one, so a swipe reveals the
+  /// destination rather than the blank placeholder an unvisited index
+  /// renders. Normally [_scheduleNeighbourWarmUp] has done this already; a
+  /// drag that starts sooner does it here. No data is dispatched here — that
+  /// waits until the swipe settles on the page.
   void _prepareNeighbours() {
     final Set<int> neighbours = <int>{
       _selectedIndex - 1,
@@ -224,13 +262,28 @@ class _BottomNavigationState extends State<BottomNavigation>
     context.read<NutritionLogBloc>().add(LoadDailyLogsEvent(DateTime.now()));
   }
 
+  /// Each page's widget, built once per settings value. The shell rebuilds
+  /// whenever the selected page changes; handing the [PageView] the same
+  /// instances lets Flutter skip every page whose widget didn't change. A new
+  /// `HomePage(settings:)` on each rebuild redrew Home and History in full on
+  /// every swipe, and cost a dropped frame each time.
+  final Map<int, Widget> _pages = <int, Widget>{};
+  AppSettings? _pagesSettings;
+
   Widget _buildPageForIndex(int index) {
     if (!_visitedTabs.contains(index)) {
       return const SizedBox.shrink();
     }
 
     final AppSettings settings = SettingsScope.of(context);
+    if (settings != _pagesSettings) {
+      _pages.clear();
+      _pagesSettings = settings;
+    }
+    return _pages.putIfAbsent(index, () => _createPage(index, settings));
+  }
 
+  Widget _createPage(int index, AppSettings settings) {
     switch (index) {
       case _homeTabIndex:
         return HomePage(settings: settings);
@@ -254,6 +307,9 @@ class _BottomNavigationState extends State<BottomNavigation>
         onNotification: _onScroll,
         child: PageView.builder(
           controller: _pageController,
+          // Keeps one page either side built and laid out, which is what lets
+          // [_scheduleNeighbourWarmUp] build them before they are revealed.
+          allowImplicitScrolling: true,
           itemCount: _tabCount,
           onPageChanged: _onPageChanged,
           itemBuilder: (BuildContext context, int index) =>
