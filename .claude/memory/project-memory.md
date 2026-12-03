@@ -29,7 +29,7 @@ Branches are stacked; each builds on the one before:
 1. `feat/offline-first-startup` is PR #220 (offline-first and fast data).
    Open. Its manual checklist (airplane-mode cold start, offline logging,
    reconnect and sync) hasn't been done.
-2. `perf/rendering-smoothness` has no PR yet:
+2. `perf/rendering-smoothness` (in PR #221):
    - `f331353` adds the on-device frame test (see below).
    - `7eee2fd` reuses page widgets, so a swipe no longer rebuilds Home and
      History. Repeat swipes dropped from about 12 ms of UI work to 3–4 ms, and
@@ -38,7 +38,7 @@ Branches are stacked; each builds on the one before:
      took 53 ms.
    - `672b3c5` builds neighbouring pages after 400 ms of idle, with
      `allowImplicitScrolling` on.
-3. `feat/boot-animation` has no PR yet:
+3. `feat/boot-animation` (in PR #221):
    - `e496d5c` adds `BootHost` (`lib/app/boot/`). The logo assembles from six
      pieces (`assets/branding/boot/`, made by
      `tool/branding/split_boot_logo.py`). The app is built underneath once the
@@ -48,8 +48,21 @@ Branches are stacked; each builds on the one before:
      yet; that's the next step.** Also re-measure Library's first open after
      `2472f8c`.
 
-Possible next steps: open PRs for branches 2 and 3, finish #220's checklist,
-and check the boot animation on the phone.
+Branches 2 and 3 are one PR: **#221** (`feat/boot-animation` →
+`feat/offline-first-startup`). Retarget it to `main` once #220 merges.
+
+**CI is red on #220 and #221 for a reason outside the code.** Format,
+analyze, tests and coverage all pass. The final `flutter build apk --debug`
+step fails with Gradle's "What went wrong: 25.0.5.1". The GitHub runner's
+default JDK moved to 25 after main last passed (2026-08-27), Gradle 8.12
+can't run on it, and `.github/workflows/flutter_ci.yml` doesn't pin a JDK.
+Claude's permission check blocks Claude from editing the workflow; the user
+is deciding how to fix it.
+
+Next steps:
+- get CI green;
+- finish #220's checklist;
+- watch the boot animation on the phone.
 
 ## Performance findings (Galaxy S22 Ultra SM-S908B, Exynos 2200)
 
