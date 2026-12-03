@@ -6,8 +6,7 @@ import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
 import 'package:fitness_tracker/features/history/history.dart';
-import 'package:fitness_tracker/features/home/application/home_bloc.dart';
-import 'package:fitness_tracker/features/home/application/muscle_visual_bloc.dart';
+import 'package:fitness_tracker/features/home/home.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/features/library/application/meal_bloc.dart';
 import 'package:fitness_tracker/features/log/log.dart';
@@ -409,6 +408,37 @@ void main() {
     await settleBar(tester);
 
     expect(barHeight(tester), shown);
+  });
+
+  testWidgets('moving between pages leaves the pages already built alone', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // Home → Log → History builds all three.
+    for (int i = 0; i < 2; i++) {
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    T page<T extends Widget>() =>
+        tester.widget<T>(find.byType(T, skipOffstage: false));
+    final HomePage home = page<HomePage>();
+    final HistoryPage history = page<HistoryPage>();
+
+    // History → Log. Handing Home or History a new widget here rebuilds
+    // the whole page on every move, which costs a dropped frame or more.
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex,
+      1,
+    );
+    expect(page<HomePage>(), same(home));
+    expect(page<HistoryPage>(), same(history));
   });
 
   testWidgets('opening History eagerly loads exercise and meal library data', (

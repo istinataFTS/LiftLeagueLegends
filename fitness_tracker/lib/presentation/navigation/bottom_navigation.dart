@@ -224,13 +224,28 @@ class _BottomNavigationState extends State<BottomNavigation>
     context.read<NutritionLogBloc>().add(LoadDailyLogsEvent(DateTime.now()));
   }
 
+  /// Each page's widget, built once per settings value. The shell rebuilds
+  /// whenever the selected page changes; handing the [PageView] the same
+  /// instances lets Flutter skip every page whose widget didn't change. A new
+  /// `HomePage(settings:)` on each rebuild redrew Home and History in full on
+  /// every swipe, and cost a dropped frame each time.
+  final Map<int, Widget> _pages = <int, Widget>{};
+  AppSettings? _pagesSettings;
+
   Widget _buildPageForIndex(int index) {
     if (!_visitedTabs.contains(index)) {
       return const SizedBox.shrink();
     }
 
     final AppSettings settings = SettingsScope.of(context);
+    if (settings != _pagesSettings) {
+      _pages.clear();
+      _pagesSettings = settings;
+    }
+    return _pages.putIfAbsent(index, () => _createPage(index, settings));
+  }
 
+  Widget _createPage(int index, AppSettings settings) {
     switch (index) {
       case _homeTabIndex:
         return HomePage(settings: settings);
