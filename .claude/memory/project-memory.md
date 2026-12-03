@@ -51,18 +51,18 @@ Branches are stacked; each builds on the one before:
 Branches 2 and 3 are one PR: **#221** (`feat/boot-animation` →
 `feat/offline-first-startup`). Retarget it to `main` once #220 merges.
 
-**CI is red on #220 and #221 for a reason outside the code.** Format,
-analyze, tests and coverage all pass. The final `flutter build apk --debug`
-step fails with Gradle's "What went wrong: 25.0.5.1". The GitHub runner's
-default JDK moved to 25 after main last passed (2026-08-27), Gradle 8.12
-can't run on it, and `.github/workflows/flutter_ci.yml` doesn't pin a JDK.
-Claude's permission check blocks Claude from editing the workflow; the user
-is deciding how to fix it.
+**CI is green on #220 and #221** (2026-12-03). It had been failing at
+`flutter build apk --debug` with Gradle's "What went wrong: 25.0.5.1": the
+runner image moved to `ubuntu-26.04`, whose default JDK is 25, and Gradle
+8.12 can't run on it. `8bbf257` on `feat/offline-first-startup` pins Temurin
+17 in `.github/workflows/flutter_ci.yml`; `69a1564` merges it into
+`feat/boot-animation`. `main` still lacks the pin until #220 merges, so any
+other PR against `main` fails the same way until then.
 
 Next steps:
-- get CI green;
 - finish #220's checklist;
-- watch the boot animation on the phone.
+- watch the boot animation on the phone;
+- re-measure Library's first open.
 
 ## Performance findings (Galaxy S22 Ultra SM-S908B, Exynos 2200)
 
@@ -117,4 +117,9 @@ Next steps:
 - **Release builds** are signed with the debug key (no release signing yet).
   An APK built on another machine has a different key, and installing it
   replaces the app, wiping its data.
-- **CI pins Flutter 3.35.7.**
+- **CI pins Flutter 3.35.7 and Java 17.**
+- **New machine setup.** The second machine (Ubuntu 26.04, user `istinata`)
+  had no Flutter, Java, Android SDK or adb on 2026-12-03. Copy
+  `~/.android/debug.keystore` from the first machine before installing a
+  build on the phone (see "Release builds" above). Set git `user.name` and
+  `user.email` yourself first: Claude's safety check won't write the email.
