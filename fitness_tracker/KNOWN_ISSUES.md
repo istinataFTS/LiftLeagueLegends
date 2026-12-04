@@ -112,6 +112,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 9. [full-width-elevated-button-crashes-inside-a-row](#full-width-elevated-button-crashes-inside-a-row)
 10. [body-overlays-are-registered-to-the-base-arts-ink-box](#body-overlays-are-registered-to-the-base-arts-ink-box)
 11. [app-would-not-open-offline-identity-tied-to-gotrue-session](#app-would-not-open-offline-identity-tied-to-gotrue-session)
+12. [kept-alive-log-tabs-must-not-cache-today](#kept-alive-log-tabs-must-not-cache-today)
 
 ---
 
@@ -1193,3 +1194,37 @@ Do not put a network call back on the cold-start path, and do not treat a null g
 - `lib/core/session/session_sync_service_impl.dart` — offline sign-out, `countUnsyncedChanges`
 - `lib/app/reauth_banner.dart` — "Sign in again to sync" notice
 - `docs/superpowers/specs/2026-12-02-offline-first-startup-design.md` — sections 1–5
+
+---
+
+### kept-alive-log-tabs-must-not-cache-today
+
+- **Severity:** High
+- **Status:** Resolved-but-monitor
+- **First observed:** 2026-12-05
+- **Last verified:** 2026-12-05
+- **Area:** other
+
+**Symptom**
+
+A set, meal or macros entry logged shortly after midnight is saved under the previous day. It shows up in History on yesterday's date, and today's Log feed and "Today so far" card don't show it. The same happens on the first log of the morning when the app stayed in memory overnight.
+
+**Root cause**
+
+The Log tabs stored "today" once, in `initState`, as `widget.initialDate ?? DateTime.now()`, and used that stored date for every entry. The navigation shell keeps pages alive and, since `672b3c5`, builds the page next to the current one after 400 ms of idle, so the Log page is usually built the moment Home settles and then lives for the whole session. Its stored date goes stale at midnight. The nutrition bloc made it worse: after an add it reloaded the day it had loaded last, not the day the entry was saved to, so the new entry never appeared.
+
+**Workaround / fix**
+
+1. In a page the shell may keep alive, read "today" when it's needed: `DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();`. Do not store `DateTime.now()` in `initState` or a field.
+2. Take a `Clock` (default `const SystemClock()`) so tests can cross midnight with `FakeClock`.
+3. After adding an entry, reload the day the entry was saved to (`NutritionLogBloc._onAddNutritionLog` sets `_currentDate` from `loggedAt`).
+
+**References**
+
+- `lib/features/log/presentation/widgets/log_exercise_tab.dart` — `_selectedDate`
+- `lib/features/log/presentation/widgets/log_meal_tab.dart` — `_selectedDate`
+- `lib/features/log/presentation/widgets/log_macros_tab.dart` — `_selectedDate`
+- `lib/features/log/application/nutrition_log_bloc.dart` — `_onAddNutritionLog`
+- `lib/presentation/navigation/bottom_navigation.dart` — pages kept alive and built while idle
+- `test/features/log/widgets/log_exercise_tab_test.dart` — "a set logged after midnight goes to the new day"
+- PR `#221` — found while testing on a phone

@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/themes/lift_number.dart';
 import '../../../../core/themes/lift_theme.dart';
+import '../../../../core/time/clock.dart';
+import '../../../../core/time/system_clock.dart';
 import '../../../../core/utils/macro_calculator.dart';
 import '../../../../core/utils/week_date_utils.dart';
 import '../../../../domain/entities/meal.dart';
@@ -28,11 +30,14 @@ class LogMealTab extends StatefulWidget {
     this.initialDate,
     this.showSuccessFeedback = true,
     this.onLoggedSuccess,
+    this.clock = const SystemClock(),
   });
 
+  /// The day to log to. When null, entries go to the current day.
   final DateTime? initialDate;
   final bool showSuccessFeedback;
   final ValueChanged<DateTime>? onLoggedSuccess;
+  final Clock clock;
 
   @override
   State<LogMealTab> createState() => _LogMealTabState();
@@ -51,18 +56,20 @@ class _LogMealTabState extends State<LogMealTab> {
 
   Meal? _selectedMeal;
   int _grams = _defaultGrams;
-  late DateTime _selectedDate;
   bool _logCooldownActive = false;
   bool _keypadOpen = false;
   Timer? _logCooldownTimer;
 
   StreamSubscription<NutritionLogUiEffect>? _nutritionEffectsSub;
 
+  /// Read on every use rather than stored at `initState`: the shell keeps
+  /// this page alive and builds it ahead of time, so a stored "today" would
+  /// still be yesterday after midnight and new entries would land on it.
+  DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();
+
   @override
   void initState() {
     super.initState();
-
-    _selectedDate = widget.initialDate ?? DateTime.now();
 
     final NutritionLogBloc nutritionBloc = context.read<NutritionLogBloc>();
 
@@ -515,14 +522,14 @@ class _LogMealTabState extends State<LogMealTab> {
         fat: loggedFat,
       ),
       loggedAt: _combineDateWithCurrentTime(_selectedDate),
-      createdAt: DateTime.now(),
+      createdAt: widget.clock.now(),
     );
 
     context.read<NutritionLogBloc>().add(AddNutritionLogEvent(nutritionLog));
   }
 
   DateTime _combineDateWithCurrentTime(DateTime date) {
-    final DateTime now = DateTime.now();
+    final DateTime now = widget.clock.now();
     return DateTime(
       date.year,
       date.month,

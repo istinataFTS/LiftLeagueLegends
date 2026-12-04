@@ -171,10 +171,14 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     await _loadDay(event.date, emit);
   }
 
+  /// Reloads the day the entry was logged to, not the day loaded last. They
+  /// differ when a Log tab that opened before midnight logs after it: the
+  /// entry lands on the new day, and that day is the one to show.
   Future<void> _onAddNutritionLog(
     AddNutritionLogEvent event,
     Emitter<NutritionLogState> emit,
   ) async {
+    _currentDate = event.log.loggedAt;
     await _performNutritionMutation(
       emit,
       action: () => addNutritionLog(event.log),

@@ -213,6 +213,42 @@ void main() {
           await bloc.close();
         },
       );
+
+      // A Log tab that opened before midnight and logs after it: the entry
+      // lands on the new day, so the reload must show the new day too.
+      blocTest<NutritionLogBloc, NutritionLogState>(
+        'reloads the day the entry was logged to, not the day loaded before',
+        build: buildBloc,
+        setUp: () {
+          when(() => mockAdd(any())).thenAnswer((_) async => const Right(null));
+          when(
+            () => mockGetLogs(any()),
+          ).thenAnswer((_) async => const Right(<NutritionLog>[]));
+          when(
+            () => mockGetMacros(any()),
+          ).thenAnswer((_) async => const Right(_macros));
+        },
+        act: (bloc) async {
+          bloc.add(LoadDailyLogsEvent(DateTime(2026, 12, 4, 23, 59)));
+          await Future<void>.delayed(Duration.zero);
+          bloc.add(
+            AddNutritionLogEvent(
+              _logFixture.copyWith(loggedAt: DateTime(2026, 12, 5, 0, 5)),
+            ),
+          );
+        },
+        verify: (bloc) {
+          expect(
+            bloc.state,
+            isA<DailyLogsLoaded>().having(
+              (DailyLogsLoaded s) => s.date,
+              'date',
+              DateTime(2026, 12, 5, 0, 5),
+            ),
+          );
+          verify(() => mockGetLogs(DateTime(2026, 12, 5, 0, 5))).called(1);
+        },
+      );
     });
 
     group('UpdateNutritionLogEvent', () {
