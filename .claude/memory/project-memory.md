@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-03.
+machines. Last updated: 2026-12-05.
 
 ## Working with the user
 
@@ -27,8 +27,11 @@ machines. Last updated: 2026-12-03.
 Branches are stacked; each builds on the one before:
 
 1. `feat/offline-first-startup` is PR #220 (offline-first and fast data).
-   Open. Its manual checklist (airplane-mode cold start, offline logging,
-   reconnect and sync) hasn't been done.
+   Open. **All five manual checks passed on the phone on 2026-12-05**
+   (airplane-mode cold start, offline set survives restart, reconnect syncs,
+   offline sign-out warns, "connected but no internet" via a bogus Private
+   DNS). The boxes in the PR description are not ticked yet; ask before
+   editing the PR.
 2. `perf/rendering-smoothness` (in PR #221):
    - `f331353` adds the on-device frame test (see below).
    - `7eee2fd` reuses page widgets, so a swipe no longer rebuilds Home and
@@ -44,9 +47,11 @@ Branches are stacked; each builds on the one before:
      `tool/branding/split_boot_logo.py`). The app is built underneath once the
      logo stops moving, the body images are decoded, and then the logo pumps
      and fades. The launch screen and the Android 12+ splash use `#1B222A`.
-   - All 2,045 unit and widget tests pass. **Nobody has watched it on a phone
-     yet; that's the next step.** Also re-measure Library's first open after
-     `2472f8c`.
+   - The user watched it on the phone on 2026-12-05 and liked it.
+   - `ba76f0a` fixes a bug found while testing: the Log tabs stored "today"
+     when built, and the shell keeps them alive, so entries after midnight
+     landed on the previous day. See `KNOWN_ISSUES.md`
+     `kept-alive-log-tabs-must-not-cache-today`. CI green.
 
 Branches 2 and 3 are one PR: **#221** (`feat/boot-animation` →
 `feat/offline-first-startup`). Retarget it to `main` once #220 merges.
@@ -60,9 +65,9 @@ runner image moved to `ubuntu-26.04`, whose default JDK is 25, and Gradle
 other PR against `main` fails the same way until then.
 
 Next steps:
-- finish #220's checklist;
-- watch the boot animation on the phone;
-- re-measure Library's first open.
+- find why swipes drop frames at 120 Hz (see the 2026-12-05 run below);
+- tick #220's checklist in the PR (with the user's OK);
+- retarget #221 to `main` once #220 merges.
 
 ## Performance findings (Galaxy S22 Ultra SM-S908B, Exynos 2200)
 
@@ -102,6 +107,14 @@ Next steps:
   probably throttling.
 - **Not tried:** the older Skia renderer (`--no-enable-impeller`). It's
   deprecated on Android, so prefer not to use it.
+- **2026-12-05 run** (`ba76f0a`, phone cool, GPU uncapped at 1306 MHz,
+  screen at 120 Hz "Adaptive", so 8.3 ms per frame):
+  - Library's first open: worst UI work 1.5 ms (was 53 ms). Fixed.
+  - Repeat swipes: 57–79 late frames each, almost all from drawing (raster
+    p90 9.5 ms, worst up to 23 ms), not UI work (p90 1.4 ms). The earlier
+    "0–2 late" runs didn't record the refresh rate; at 60 Hz these raster
+    times would fit. **Always record the refresh rate** (the driver prints
+    `Display: … Hz`).
 
 ## Gotchas
 
@@ -118,8 +131,21 @@ Next steps:
   An APK built on another machine has a different key, and installing it
   replaces the app, wiping its data.
 - **CI pins Flutter 3.35.7 and Java 17.**
-- **New machine setup.** The second machine (Ubuntu 26.04, user `istinata`)
-  had no Flutter, Java, Android SDK or adb on 2026-12-03. Copy
-  `~/.android/debug.keystore` from the first machine before installing a
-  build on the phone (see "Release builds" above). Set git `user.name` and
-  `user.email` yourself first: Claude's safety check won't write the email.
+- **Second machine** (Ubuntu 26.04, user `istinata`), set up 2026-12-04:
+  Flutter at `~/development/flutter`, Java 17 at `~/development/jdk-17`,
+  SDK at `~/Android/Sdk` (Flutter is configured to use them). Claude's
+  safety check blocks editing `~/.bashrc` and writing the git email, so the
+  user does those. The first machine's key was never copied: the app was
+  reinstalled (data came back from the server), so **the phone's app now
+  carries this machine's key**, and a build from the Windows machine will
+  hit the same wipe problem until the keys match.
+- **Don't pass `--no-pub` to `flutter build apk` after `flutter test`.** The
+  test run leaves `integration_test` in the Android plugin list, and the
+  release build fails with "package dev.flutter.plugins.integration_test
+  does not exist".
+- **Android cmdline-tools 24 dropped the license step.** `sdkmanager
+  --licenses` says it's no longer needed; the new `android` CLI shows the
+  SDK terms on first run. `flutter doctor` then reports "license status
+  unknown", which is harmless once `~/Android/Sdk/licenses/` exists.
+- Release builds leave R8 output (`android/app/mapping.txt`, `seeds.txt`,
+  `usage.txt`) untracked; don't commit it.
