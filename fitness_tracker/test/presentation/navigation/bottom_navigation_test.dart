@@ -349,6 +349,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
+  /// A drag as a real scrollable reports it: one update per frame, each
+  /// moving the page by [step], from [from] for [frames] frames. Single
+  /// updates hid a bug where the bar was asked to move again on every frame
+  /// and, restarting each time, never got anywhere.
+  Future<void> dragFrames(
+    WidgetTester tester, {
+    required double from,
+    required double step,
+    int frames = 30,
+    double maxScrollExtent = 2000,
+  }) async {
+    final BuildContext context = tester.element(find.byType(PageView));
+    UserScrollNotification(
+      metrics: metricsFor(pixels: from, maxScrollExtent: maxScrollExtent),
+      context: context,
+      direction: step > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
+    ).dispatch(context);
+    double pixels = from;
+    for (int i = 0; i < frames; i++) {
+      pixels = (pixels + step).clamp(0, maxScrollExtent);
+      ScrollUpdateNotification(
+        metrics: metricsFor(pixels: pixels, maxScrollExtent: maxScrollExtent),
+        context: context,
+        scrollDelta: step,
+      ).dispatch(context);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+
   testWidgets('a tap across several pages does not enter the ones between', (
     WidgetTester tester,
   ) async {
@@ -478,6 +507,58 @@ void main() {
     // bar's height twice over.
     userScroll(tester, delta: 40, pixels: 300);
     await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  // Seen in the phone's log: past the threshold the bar was asked to hide on
+  // every frame of the drag, each ask restarted its animation, and it sat
+  // part-way out — with the page creeping under it — until the finger
+  // stopped.
+  testWidgets('a long drag down hides the bar while the finger still moves', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // 30 frames of 10 is under half a second, far from the end of the page.
+    await dragFrames(tester, from: 100, step: 10);
+
+    expect(barHeight(tester), 0);
+  });
+
+  // A fast flick reached the end of the page while the bar was still on its
+  // way out; the height it handed over had nothing left to fill, so the page
+  // was pulled back under the finger. Near the end the bar comes back, which
+  // only ever takes height away.
+  testWidgets('scrolling into the end of a page brings the bar back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+    await dragFrames(tester, from: 100, step: 10);
+    expect(barHeight(tester), 0);
+
+    // From 1700 of 2000 to the end, the last frames inside the end room.
+    await dragFrames(tester, from: 1700, step: 10);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  testWidgets('a long drag up shows the bar while the finger still moves', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+    await dragFrames(tester, from: 100, step: 10);
+    expect(barHeight(tester), 0);
+
+    await dragFrames(tester, from: 1000, step: -10);
 
     expect(barHeight(tester), shown);
   });

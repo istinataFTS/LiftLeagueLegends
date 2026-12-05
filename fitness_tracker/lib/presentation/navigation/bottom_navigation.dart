@@ -73,9 +73,17 @@ class _BottomNavigationState extends State<BottomNavigation>
   static const double _barToggleDistance = 24;
 
   /// How much of the page has to be left below the screen for the bar to
-  /// hide: the height it hands the page, and as much again for the scrolling
-  /// the finger keeps doing while the bar is still on its way out.
-  static const double _barHideRoom = LiftBottomNav.rowHeight * 2;
+  /// hide: the height it hands the page, plus room for the scrolling the
+  /// finger keeps doing while it leaves.
+  static const double _barHideRoom = LiftBottomNav.rowHeight * 3;
+
+  /// Within this much of the end of the page the bar comes back, the way it
+  /// does at the top. A bar on its way out hands the page height, and a fast
+  /// flick reached the end before it was done, so the page was pulled back
+  /// under the finger. Coming back only takes height away, which never moves
+  /// the content. It sits a bar's height below [_barHideRoom] so the
+  /// height the bar hands over or takes back can't flip it straight back.
+  static const double _barEndRoom = LiftBottomNav.rowHeight * 2;
 
   /// Which way the user is scrolling the active page; idle while the page
   /// moves on its own (a programmatic jump, a settle after a resize), which
@@ -187,12 +195,28 @@ class _BottomNavigationState extends State<BottomNavigation>
     setState(() => _visitedTabs.addAll(neighbours));
   }
 
+  /// Starts the bar on its way only if it isn't already heading there.
+  /// [_onScroll] asks on every frame of a scroll, and each `forward` or
+  /// `reverse` restarts the animation from where it stands, with its first
+  /// tick at zero elapsed time — so asking again every frame froze the bar
+  /// part-way for as long as the finger kept moving, and the page under it
+  /// crept along with it.
   void _showBar() {
-    if (!_barController.isCompleted) _barController.forward();
+    final AnimationStatus status = _barController.status;
+    if (status == AnimationStatus.forward ||
+        status == AnimationStatus.completed) {
+      return;
+    }
+    _barController.forward();
   }
 
   void _hideBar() {
-    if (!_barController.isDismissed) _barController.reverse();
+    final AnimationStatus status = _barController.status;
+    if (status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed) {
+      return;
+    }
+    _barController.reverse();
   }
 
   /// Hide-on-scroll, driven by whichever scrollable the active page owns.
@@ -204,13 +228,14 @@ class _BottomNavigationState extends State<BottomNavigation>
   /// made the bar flicker in and out under a finger that wavered.
   ///
   /// The bar hides only while at least [_barHideRoom] of the page is still
-  /// below the screen. Hiding hands the page the bar's height; close to the
-  /// end there is too little content left to fill it, so the page was pulled
-  /// back down against a finger still pushing it up — the stutter at the
-  /// bottom of a long History day. On a page just taller than the screen the
-  /// hide would also make everything fit, snap it to the top and leave
-  /// nothing to scroll the bar back with. Home, exactly viewport-tall but
-  /// kept scrollable for pull-to-refresh, never has the room either.
+  /// below the screen, and comes back within [_barEndRoom] of the end.
+  /// Hiding hands the page the bar's height; close to the end there is too
+  /// little content left to fill it, so the page was pulled back down
+  /// against a finger still pushing it up — the stutter at the bottom of a
+  /// long History day. On a page just taller than the screen the hide would
+  /// also make everything fit, snap it to the top and leave nothing to
+  /// scroll the bar back with. Home, exactly viewport-tall but kept
+  /// scrollable for pull-to-refresh, never has the room either.
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.horizontal) {
       if (notification is ScrollStartNotification) _prepareNeighbours();
@@ -227,7 +252,8 @@ class _BottomNavigationState extends State<BottomNavigation>
     if (_userScroll == ScrollDirection.idle) return false;
 
     final ScrollMetrics metrics = notification.metrics;
-    if (metrics.pixels <= metrics.minScrollExtent) {
+    if (metrics.pixels <= metrics.minScrollExtent ||
+        metrics.extentAfter < _barEndRoom) {
       _scrollRun = 0;
       _showBar();
       return false;
@@ -240,6 +266,7 @@ class _BottomNavigationState extends State<BottomNavigation>
 
     if (_scrollRun >= _barToggleDistance) {
       if (metrics.extentAfter >= _barHideRoom) _hideBar();
+      // Between the two rooms the bar stays as it is.
     } else if (_scrollRun <= -_barToggleDistance) {
       _showBar();
     }
