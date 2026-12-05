@@ -452,7 +452,31 @@ void main() {
 
     final double shown = barHeight(tester);
 
-    userScroll(tester, delta: 100, maxScrollExtent: LiftBottomNav.rowHeight);
+    userScroll(
+      tester,
+      delta: 30,
+      pixels: 30,
+      maxScrollExtent: LiftBottomNav.rowHeight,
+    );
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  // Seen on the phone at the bottom of a long History day: hiding there
+  // handed the page more height than it had content left for, so the page
+  // was pulled back down against the finger still pushing it up.
+  testWidgets('near the end of a page the bar stays', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+
+    // At 300 of the default 400, 100 is left below the screen: less than the
+    // bar's height twice over.
+    userScroll(tester, delta: 40, pixels: 300);
     await settleBar(tester);
 
     expect(barHeight(tester), shown);

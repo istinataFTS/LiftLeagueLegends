@@ -72,6 +72,11 @@ class _BottomNavigationState extends State<BottomNavigation>
   /// small back-and-forth of a finger on the glass can't flick it in and out.
   static const double _barToggleDistance = 24;
 
+  /// How much of the page has to be left below the screen for the bar to
+  /// hide: the height it hands the page, and as much again for the scrolling
+  /// the finger keeps doing while the bar is still on its way out.
+  static const double _barHideRoom = LiftBottomNav.rowHeight * 2;
+
   /// Which way the user is scrolling the active page; idle while the page
   /// moves on its own (a programmatic jump, a settle after a resize), which
   /// must not move the bar.
@@ -198,11 +203,14 @@ class _BottomNavigationState extends State<BottomNavigation>
   /// [_barToggleDistance] one way: flipping on every change of direction
   /// made the bar flicker in and out under a finger that wavered.
   ///
-  /// The bar hides only on a page that still scrolls once it gains the bar's
-  /// height. On a page just taller than the screen the hide would make
-  /// everything fit, snap it back to the top and leave nothing to scroll the
-  /// bar back with. That also covers Home, which is exactly viewport-tall but
-  /// keeps `AlwaysScrollableScrollPhysics` for pull-to-refresh.
+  /// The bar hides only while at least [_barHideRoom] of the page is still
+  /// below the screen. Hiding hands the page the bar's height; close to the
+  /// end there is too little content left to fill it, so the page was pulled
+  /// back down against a finger still pushing it up — the stutter at the
+  /// bottom of a long History day. On a page just taller than the screen the
+  /// hide would also make everything fit, snap it to the top and leave
+  /// nothing to scroll the bar back with. Home, exactly viewport-tall but
+  /// kept scrollable for pull-to-refresh, never has the room either.
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.horizontal) {
       if (notification is ScrollStartNotification) _prepareNeighbours();
@@ -231,7 +239,7 @@ class _BottomNavigationState extends State<BottomNavigation>
     _scrollRun += delta;
 
     if (_scrollRun >= _barToggleDistance) {
-      if (metrics.maxScrollExtent > LiftBottomNav.rowHeight) _hideBar();
+      if (metrics.extentAfter >= _barHideRoom) _hideBar();
     } else if (_scrollRun <= -_barToggleDistance) {
       _showBar();
     }
