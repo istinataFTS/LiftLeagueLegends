@@ -41,14 +41,6 @@ class LiftBottomNav extends StatelessWidget {
 
   /// Drives hide-on-scroll: 1 shows the row, 0 collapses it to nothing.
   ///
-  /// In between, the row slides down out of a slot that keeps its full
-  /// height; the slot only collapses once the row is fully gone, and comes
-  /// back as soon as the row starts to return. The page under the bar is
-  /// therefore resized twice per hide-and-show, not on every frame: shrinking
-  /// the slot frame by frame re-laid out the page, and the pages kept alive
-  /// beside it, for the whole animation, which made long pages like History
-  /// stutter while the bar moved.
-  ///
   /// The collapse deliberately happens **inside** the [SafeArea], not around
   /// it. Wrapping the whole bar — inset included — in the transition handed
   /// the system gesture/3-button strip's height back to the page as the bar
@@ -108,7 +100,11 @@ class LiftBottomNav extends StatelessWidget {
       top: false,
       child: visibility == null
           ? row
-          : _SlidingRow(visibility: visibility, child: row),
+          : SizeTransition(
+              sizeFactor: visibility,
+              axisAlignment: -1,
+              child: row,
+            ),
     );
   }
 
@@ -169,39 +165,4 @@ class _NavDestination {
   final String label;
   final IconData icon;
   final IconData activeIcon;
-}
-
-/// The row inside a slot that is either full height or nothing — see
-/// [LiftBottomNav.visibility]. Only a fully hidden row (0) collapses the
-/// slot; every value in between keeps it and moves the row with a
-/// translation, which repaints the bar without laying out the page.
-class _SlidingRow extends AnimatedWidget {
-  const _SlidingRow({
-    required Animation<double> visibility,
-    required this.child,
-  }) : super(listenable: visibility);
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final double shown = (listenable as Animation<double>).value;
-
-    return ClipRect(
-      child: SizedBox(
-        height: shown == 0 ? 0 : LiftBottomNav.rowHeight,
-        // The row keeps its own height while the slot collapses, so it is
-        // clipped away rather than squeezed.
-        child: OverflowBox(
-          alignment: Alignment.topCenter,
-          minHeight: LiftBottomNav.rowHeight,
-          maxHeight: LiftBottomNav.rowHeight,
-          child: Transform.translate(
-            offset: Offset(0, (1 - shown) * LiftBottomNav.rowHeight),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
 }

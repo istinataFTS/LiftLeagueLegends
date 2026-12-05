@@ -401,9 +401,11 @@ void main() {
     expect(barHeight(tester), shown);
   });
 
-  // Shrinking the bar's slot frame by frame re-laid out the page, and the
-  // pages kept alive beside it, for the whole animation.
-  testWidgets('the page keeps its size while the bar slides away', (
+  // A bar that slid out of a slot which only collapsed at the end left an
+  // empty strip under the page while it moved, then filled it in one frame,
+  // and on the way back cut the page's bottom off in one frame. The page
+  // follows the bar instead.
+  testWidgets('the page grows with the bar as it hides, not in one jump', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
@@ -415,8 +417,9 @@ void main() {
     userScroll(tester, delta: 40);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.getSize(find.byType(PageView)).height, pageHeight);
-    expect(barHeight(tester), shown);
+    final double midway = tester.getSize(find.byType(PageView)).height;
+    expect(midway, greaterThan(pageHeight));
+    expect(midway, lessThan(pageHeight + shown));
 
     await settleBar(tester);
     expect(tester.getSize(find.byType(PageView)).height, pageHeight + shown);
