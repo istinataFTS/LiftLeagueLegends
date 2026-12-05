@@ -65,6 +65,35 @@ void main() {
       expect(tester.getSize(find.byType(LiftBottomNav)).height, inset);
     });
 
+    // Shrinking the slot frame by frame resized the page under it on every
+    // frame of the animation, and History stuttered while the bar moved.
+    testWidgets('the bar slides out of a full-height slot until it is gone', (
+      WidgetTester tester,
+    ) async {
+      final AnimationController controller = AnimationController(
+        vsync: const TestVSync(),
+        value: 1,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(buildSubject(visibility: controller));
+      final double slot = tester.getSize(find.byType(LiftBottomNav)).height;
+      final double labelTop = tester.getTopLeft(find.text('HOME')).dy;
+      expect(slot, LiftBottomNav.rowHeight);
+
+      controller.value = 0.5;
+      await tester.pump();
+      expect(tester.getSize(find.byType(LiftBottomNav)).height, slot);
+      expect(
+        tester.getTopLeft(find.text('HOME')).dy,
+        labelTop + LiftBottomNav.rowHeight / 2,
+      );
+
+      controller.value = 0;
+      await tester.pump();
+      expect(tester.getSize(find.byType(LiftBottomNav)).height, 0);
+    });
+
     testWidgets('the bar paints nothing of its own', (
       WidgetTester tester,
     ) async {

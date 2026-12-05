@@ -288,46 +288,58 @@ void main() {
     verify(() => mealBloc.add(LoadMealsEvent())).called(1);
   });
 
-  /// Dispatches a scroll notification as if it came from the active page.
-  void dispatchScroll(
+  FixedScrollMetrics metricsFor({
+    double pixels = 200,
+    double maxScrollExtent = 400,
+    Axis axis = Axis.vertical,
+  }) => FixedScrollMetrics(
+    minScrollExtent: 0,
+    maxScrollExtent: maxScrollExtent,
+    pixels: pixels,
+    viewportDimension: 600,
+    axisDirection: axis == Axis.vertical
+        ? AxisDirection.down
+        : AxisDirection.right,
+    devicePixelRatio: 1,
+  );
+
+  /// The user drags the active page by [delta] (positive is down the page),
+  /// as a scrollable reports it: the direction first, then the movement,
+  /// then idle once the finger lifts.
+  void userScroll(
     WidgetTester tester, {
-    required ScrollDirection direction,
+    required double delta,
+    double pixels = 200,
     double maxScrollExtent = 400,
     Axis axis = Axis.vertical,
   }) {
     final BuildContext context = tester.element(find.byType(PageView));
+    final FixedScrollMetrics metrics = metricsFor(
+      pixels: pixels,
+      maxScrollExtent: maxScrollExtent,
+      axis: axis,
+    );
     UserScrollNotification(
-      metrics: FixedScrollMetrics(
-        minScrollExtent: 0,
-        maxScrollExtent: maxScrollExtent,
-        pixels: 0,
-        viewportDimension: 600,
-        axisDirection: axis == Axis.vertical
-            ? AxisDirection.down
-            : AxisDirection.right,
-        devicePixelRatio: 1,
-      ),
+      metrics: metrics,
       context: context,
-      direction: direction,
+      direction: delta > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
+    ).dispatch(context);
+    ScrollUpdateNotification(
+      metrics: metrics,
+      context: context,
+      scrollDelta: delta,
+    ).dispatch(context);
+    UserScrollNotification(
+      metrics: metrics,
+      context: context,
+      direction: ScrollDirection.idle,
     ).dispatch(context);
   }
 
-  /// Anchored on the bar rather than on `SizeTransition` alone: any page
-  /// subtree that grows one of its own would otherwise make the bare finder
-  /// ambiguous and break every bar test at once.
-  ///
-  /// The transition sits *under* `LiftBottomNav`'s `SafeArea`, not around the
-  /// whole bar, so that a hidden bar hands the page its own 58dp and never
-  /// the system navigation inset — see `LiftBottomNav.visibility`. That is
-  /// why this reads a descendant.
-  double barHeight(WidgetTester tester) => tester
-      .getSize(
-        find.descendant(
-          of: find.byType(LiftBottomNav),
-          matching: find.byType(SizeTransition),
-        ),
-      )
-      .height;
+  /// The slot the bar's row sits in. The test surface has no system inset,
+  /// so the whole bar is the slot — see `LiftBottomNav.visibility`.
+  double barHeight(WidgetTester tester) =>
+      tester.getSize(find.byType(LiftBottomNav)).height;
 
   /// `pumpAndSettle` never returns here — HomePage holds an indeterminate
   /// `CircularProgressIndicator` in this file's fixture state — so the bar's
@@ -362,13 +374,52 @@ void main() {
     final double shown = barHeight(tester);
     expect(shown, greaterThan(0));
 
-    dispatchScroll(tester, direction: ScrollDirection.reverse);
+    userScroll(tester, delta: 40);
     await settleBar(tester);
     expect(barHeight(tester), 0);
 
-    dispatchScroll(tester, direction: ScrollDirection.forward);
+    userScroll(tester, delta: -40);
     await settleBar(tester);
     expect(barHeight(tester), shown);
+  });
+
+  // The bar used to flip on every change of direction, so a finger that
+  // wavered while reading flicked it in and out.
+  testWidgets('a small wobble of the finger does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+
+    userScroll(tester, delta: 10);
+    userScroll(tester, delta: -8);
+    userScroll(tester, delta: 12);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  // Shrinking the bar's slot frame by frame re-laid out the page, and the
+  // pages kept alive beside it, for the whole animation.
+  testWidgets('the page keeps its size while the bar slides away', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double pageHeight = tester.getSize(find.byType(PageView)).height;
+    final double shown = barHeight(tester);
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(find.byType(PageView)).height, pageHeight);
+    expect(barHeight(tester), shown);
+
+    await settleBar(tester);
+    expect(tester.getSize(find.byType(PageView)).height, pageHeight + shown);
   });
 
   testWidgets('a page with nothing to scroll cannot hide the bar', (
@@ -382,15 +433,109 @@ void main() {
     // Home is exactly viewport-tall and keeps `AlwaysScrollableScrollPhysics`
     // for pull-to-refresh, so its refresh drag reports a scroll on a page
     // with a zero scroll extent.
-    dispatchScroll(
-      tester,
-      direction: ScrollDirection.reverse,
-      maxScrollExtent: 0,
-    );
+    userScroll(tester, delta: 100, maxScrollExtent: 0);
     await settleBar(tester);
 
     expect(barHeight(tester), shown);
   });
+
+  // Hiding would hand the page the bar's height, make everything fit, snap
+  // it back to the top and leave nothing to scroll the bar back with.
+  testWidgets('a page that would fit without the bar keeps it', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+
+    userScroll(tester, delta: 100, maxScrollExtent: LiftBottomNav.rowHeight);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  testWidgets('reaching the top of the page brings the bar back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+    userScroll(tester, delta: 40);
+    await settleBar(tester);
+
+    userScroll(tester, delta: -5, pixels: 0);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  testWidgets('a scroll the user did not make does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+    final BuildContext context = tester.element(find.byType(PageView));
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: context,
+      scrollDelta: 200,
+    ).dispatch(context);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  // Collapsing rows, or picking a lighter day, can leave the page with
+  // nothing to scroll the hidden bar back with.
+  testWidgets('a hidden bar returns when the page has nothing left to scroll', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double shown = barHeight(tester);
+    userScroll(tester, delta: 40);
+    await settleBar(tester);
+    expect(barHeight(tester), 0);
+
+    final BuildContext page = tester.element(find.byType(HomePage));
+    ScrollMetricsNotification(
+      metrics: metricsFor(maxScrollExtent: 0),
+      context: page,
+    ).dispatch(page);
+    await settleBar(tester);
+
+    expect(barHeight(tester), shown);
+  });
+
+  testWidgets(
+    'a short page beside the active one does not bring the bar back',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      // Let the neighbours build, as they do while a page sits still.
+      await tester.pump(const Duration(seconds: 1));
+
+      userScroll(tester, delta: 40);
+      await settleBar(tester);
+      expect(barHeight(tester), 0);
+
+      final BuildContext neighbour = tester.element(
+        find.byType(LogPage, skipOffstage: false),
+      );
+      ScrollMetricsNotification(
+        metrics: metricsFor(maxScrollExtent: 0),
+        context: neighbour,
+      ).dispatch(neighbour);
+      await settleBar(tester);
+
+      expect(barHeight(tester), 0);
+    },
+  );
 
   testWidgets('a horizontal swipe does not move the bar', (
     WidgetTester tester,
@@ -400,11 +545,7 @@ void main() {
 
     final double shown = barHeight(tester);
 
-    dispatchScroll(
-      tester,
-      direction: ScrollDirection.reverse,
-      axis: Axis.horizontal,
-    );
+    userScroll(tester, delta: 100, axis: Axis.horizontal);
     await settleBar(tester);
 
     expect(barHeight(tester), shown);

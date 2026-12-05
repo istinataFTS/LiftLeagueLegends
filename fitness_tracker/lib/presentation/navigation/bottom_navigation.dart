@@ -68,6 +68,19 @@ class _BottomNavigationState extends State<BottomNavigation>
     value: 1,
   );
 
+  /// How far a scroll has to run one way before the bar follows it, so the
+  /// small back-and-forth of a finger on the glass can't flick it in and out.
+  static const double _barToggleDistance = 24;
+
+  /// Which way the user is scrolling the active page; idle while the page
+  /// moves on its own (a programmatic jump, a settle after a resize), which
+  /// must not move the bar.
+  ScrollDirection _userScroll = ScrollDirection.idle;
+
+  /// Distance scrolled since the direction last changed; positive is further
+  /// down the page.
+  double _scrollRun = 0;
+
   @override
   void initState() {
     super.initState();
@@ -180,28 +193,63 @@ class _BottomNavigationState extends State<BottomNavigation>
   /// Hide-on-scroll, driven by whichever scrollable the active page owns.
   ///
   /// Only vertical scrolls count — the [PageView]'s own horizontal drags
-  /// surface here too, and a swipe between pages must not move the bar. A
-  /// page that cannot scroll is ignored as well: Home is exactly
-  /// viewport-tall and keeps `AlwaysScrollableScrollPhysics` alive for
-  /// pull-to-refresh, so its refresh drag would otherwise hide the bar on a
-  /// screen with nothing to scroll.
+  /// surface here too, and a swipe between pages must not move the bar. Only
+  /// the user's own scrolling counts, and only once it has run
+  /// [_barToggleDistance] one way: flipping on every change of direction
+  /// made the bar flicker in and out under a finger that wavered.
+  ///
+  /// The bar hides only on a page that still scrolls once it gains the bar's
+  /// height. On a page just taller than the screen the hide would make
+  /// everything fit, snap it back to the top and leave nothing to scroll the
+  /// bar back with. That also covers Home, which is exactly viewport-tall but
+  /// keeps `AlwaysScrollableScrollPhysics` for pull-to-refresh.
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.horizontal) {
       if (notification is ScrollStartNotification) _prepareNeighbours();
       return false;
     }
 
-    if (notification is! UserScrollNotification) return false;
-    if (notification.metrics.maxScrollExtent <= 0) return false;
-
-    switch (notification.direction) {
-      case ScrollDirection.reverse:
-        _hideBar();
-      case ScrollDirection.forward:
-        _showBar();
-      case ScrollDirection.idle:
-        break;
+    if (notification is UserScrollNotification) {
+      _userScroll = notification.direction;
+      _scrollRun = 0;
+      return false;
     }
+
+    if (notification is! ScrollUpdateNotification) return false;
+    if (_userScroll == ScrollDirection.idle) return false;
+
+    final ScrollMetrics metrics = notification.metrics;
+    if (metrics.pixels <= metrics.minScrollExtent) {
+      _scrollRun = 0;
+      _showBar();
+      return false;
+    }
+
+    final double delta = notification.scrollDelta ?? 0;
+    if (delta == 0) return false;
+    if (_scrollRun != 0 && (delta > 0) != (_scrollRun > 0)) _scrollRun = 0;
+    _scrollRun += delta;
+
+    if (_scrollRun >= _barToggleDistance) {
+      if (metrics.maxScrollExtent > LiftBottomNav.rowHeight) _hideBar();
+    } else if (_scrollRun <= -_barToggleDistance) {
+      _showBar();
+    }
+    return false;
+  }
+
+  /// A page whose content shrinks under a hidden bar — rows collapsed, a
+  /// lighter day picked — can be left with nothing to scroll, and so with no
+  /// way to scroll the bar back. Show it then.
+  ///
+  /// Wired per page and checked against the active one: the pages kept alive
+  /// either side report their own metrics too, for instance when the bar
+  /// hands its height back, and a short neighbour must not pull the bar up
+  /// over the page being read.
+  bool _onPageScrollMetrics(int index, ScrollMetricsNotification notification) {
+    if (index != _selectedIndex || notification.depth != 0) return false;
+    if (notification.metrics.axis == Axis.horizontal) return false;
+    if (notification.metrics.maxScrollExtent <= 0) _showBar();
     return false;
   }
 
@@ -312,8 +360,13 @@ class _BottomNavigationState extends State<BottomNavigation>
           allowImplicitScrolling: true,
           itemCount: _tabCount,
           onPageChanged: _onPageChanged,
-          itemBuilder: (BuildContext context, int index) =>
-              _KeepAlivePage(child: _buildPageForIndex(index)),
+          itemBuilder: (BuildContext context, int index) => _KeepAlivePage(
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (ScrollMetricsNotification notification) =>
+                  _onPageScrollMetrics(index, notification),
+              child: _buildPageForIndex(index),
+            ),
+          ),
         ),
       ),
       // Collapsing from the top edge sinks the bar below the bottom of the
