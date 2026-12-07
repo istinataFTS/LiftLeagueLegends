@@ -264,6 +264,13 @@ class _BottomNavigationState extends State<BottomNavigation>
       return false;
     }
 
+    // Only the page on screen steers the bar. A page left behind can still be
+    // scrolling — a finger still on it while another taps a tab.
+    final int? page = notification.context
+        ?.getInheritedWidgetOfExactType<_PageIndex>()
+        ?.index;
+    if (page != null && page != _selectedIndex) return false;
+
     if (notification is UserScrollNotification) {
       _userScroll = notification.direction;
       _scrollRun = 0;
@@ -426,10 +433,13 @@ class _BottomNavigationState extends State<BottomNavigation>
           itemCount: _tabCount,
           onPageChanged: _onPageChanged,
           itemBuilder: (BuildContext context, int index) => _KeepAlivePage(
-            child: NotificationListener<ScrollMetricsNotification>(
-              onNotification: (ScrollMetricsNotification notification) =>
-                  _onPageScrollMetrics(index, notification),
-              child: _buildPageForIndex(index),
+            child: _PageIndex(
+              index: index,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (ScrollMetricsNotification notification) =>
+                    _onPageScrollMetrics(index, notification),
+                child: _buildPageForIndex(index),
+              ),
             ),
           ),
         ),
@@ -445,6 +455,16 @@ class _BottomNavigationState extends State<BottomNavigation>
       ),
     );
   }
+}
+
+/// Which page of the [PageView] a scroll notification comes from.
+class _PageIndex extends InheritedWidget {
+  const _PageIndex({required this.index, required super.child});
+
+  final int index;
+
+  @override
+  bool updateShouldNotify(_PageIndex oldWidget) => index != oldWidget.index;
 }
 
 /// Keeps a page's `State` alive while the [PageView] scrolls it out of range.

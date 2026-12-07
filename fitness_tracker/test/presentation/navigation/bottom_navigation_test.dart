@@ -747,6 +747,35 @@ void main() {
     expect(barShown(tester), 1);
   });
 
+  // Only the page on screen steers the bar: the page left behind can start a
+  // fresh drag in either direction while a second finger is on the new one.
+  testWidgets('scrolling on a page that is not shown does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final BuildContext home = tester.element(
+      find.byType(HomePage, skipOffstage: false),
+    );
+    UserScrollNotification(
+      metrics: metricsFor(),
+      context: home,
+      direction: ScrollDirection.reverse,
+    ).dispatch(home);
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: home,
+      scrollDelta: 40,
+    ).dispatch(home);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
   // Log docks its own action bar on the shell's bar; hiding the shell's bar
   // would leave that dock stranded above an empty strip.
   testWidgets('scrolling the Log page does not move the bar', (
