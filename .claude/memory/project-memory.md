@@ -171,10 +171,11 @@ Next steps:
 
 - **Frame timing of the release app:** find the layer with
   `adb shell dumpsys SurfaceFlinger --list | grep 'SurfaceView\[com.example.fitness_tracker.*(BLAST)'`,
-  then `dumpsys SurfaceFlinger --latency-clear '<layer>'`, do one
-  `adb shell input swipe …`, and `dumpsys SurfaceFlinger --latency '<layer>'`.
-  Column 2 is the present time in ns; gaps over 12.5 ms are late at
-  120 Hz. Compare a gesture that triggers the suspect against one that
+  then `adb shell dumpsys SurfaceFlinger --latency-clear '<layer>'`, do one
+  `adb shell input swipe …`, and
+  `adb shell dumpsys SurfaceFlinger --latency '<layer>'`. Column 2 is the
+  present time in ns; gaps over 12.5 ms are late at 120 Hz. It keeps only
+  the last 127 frames, so count from the end. Compare a gesture that triggers the suspect against one that
   doesn't, in the same session.
 - **Frame-by-frame video without ffmpeg:**
   `adb exec-out screenrecord --output-format=raw-frames --size 360x772 --time-limit 5 - > out.raw`
@@ -184,8 +185,10 @@ Next steps:
   release builds; capture with
   `adb logcat -s flutter:I | grep --line-buffered TAG`, ask the user to
   reproduce, then remove the lines before committing.
-- Release-app logs otherwise show only `print`/seed lines; `AppLogger` is
-  debug-only unless built with `--dart-define=ENABLE_DEBUG_LOGS=true`.
+- Release-app logs otherwise show only `print`/seed lines. `AppLogger`
+  prints only in debug builds (`kDebugMode` in `AppLogger._log`);
+  `--dart-define=ENABLE_DEBUG_LOGS=true` doesn't change that — it only
+  gates a few call sites, such as the seeding logs.
 
 ## Gotchas
 

@@ -2,8 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-/// How every scrollable in the app behaves: any pointer can drag it, and it
-/// stops at its edges with no overscroll effect.
+/// How every scrollable in the app behaves: any pointer can drag it, and on
+/// Android it stops at its edges with no overscroll effect.
 ///
 /// Android 12+'s stretch effect draws the whole scrollable into an off-screen
 /// layer for as long as it stretches. Setting that layer up when a moving
@@ -13,8 +13,10 @@ import 'package:flutter/material.dart';
 /// from rest did not pay it, which is why it hid for so long. The older glow
 /// would also have been cheap; the plain stop suits the flat Deep Mist pages.
 ///
-/// Pull-to-refresh is a separate `RefreshIndicator` and does not depend on
-/// this.
+/// Only the indicator goes; the physics stay the platform's. On iOS and macOS
+/// that keeps the bounce, which moves the content itself and draws no
+/// off-screen layer. Pull-to-refresh is a separate `RefreshIndicator` and does
+/// not depend on this.
 class LiftScrollBehavior extends MaterialScrollBehavior {
   const LiftScrollBehavior();
 
