@@ -58,22 +58,41 @@ Branches are stacked; each builds on the one before:
      landed on the previous day. See `KNOWN_ISSUES.md`
      `kept-alive-log-tabs-must-not-cache-today`. CI green.
    - Bottom bar hide-on-scroll (user report: History "buggy and laggy" with
-     rows expanded, then "lags at the top and bottom"). Final state after
-     `8fa06c3`, `4b35836`, `bf26b01`, `813dcb8` (all CI green):
-     - toggles only after 24 dp of the user's own scrolling one way;
-     - `_showBar`/`_hideBar` return early when the bar is already heading
-       there. Calling `forward`/`reverse` every frame restarted the
-       animation and froze the bar part-way — that was the "lag";
-     - shows at the top, hides only with 3 bar-heights of page left below,
-       comes back within 2 of the end (hiding near the end pulled the page
-       back under the finger);
-     - comes back if the active page is left with nothing to scroll;
-     - the bar still shrinks with `SizeTransition`, so the page resizes
-       with it. Tried and reverted: sliding it inside a fixed slot (left an
-       empty strip, then the page popped in one frame). Resizing is cheap
-       here: 0–2 late frames of ~70 with or without the bar moving.
-     - Installed on the phone on 2026-12-05; the user had not yet confirmed
-       the top/bottom lag is gone when they switched machines.
+     rows expanded, then "lags at the top and bottom"). `8fa06c3`,
+     `4b35836`, `bf26b01`, `813dcb8` tuned the resizing bar; on 2026-12-07
+     (other PC) the user said it was "significantly better" but the bar still
+     stuttered coming back at the bottom. Measured: a fast flick started the
+     hide, reached the end, and turned the bar round half-way. Replaced with
+     a **floating bar** (user's choice):
+     - shell `Scaffold(extendBody: true)`; the row slides inside a 58dp slot
+       that never changes size, so the page is never laid out again; the
+       system-inset strip under it keeps a ground fill (`_ScreenGround`, a
+       screen-sized `LiftGround` clipped to the bar);
+     - every tab pads its scroll content by `MediaQuery.padding.bottom`
+       (History, Home, Library, Profile); Log keeps its vertical scroll
+       notifications from the shell, so the bar never hides there (its docks
+       stand on the bar). See `KNOWN_ISSUES.md`
+       `shell-pages-run-under-the-floating-bottom-bar`;
+     - hides after 24 dp down unless within a bar-height of the end; shows
+       on 24 dp up, at the top, and when the page comes to rest at its end
+       (after a still-running hide finishes, not half-way).
+   - **Edge-hit hitch was the stretch overscroll**, not the bar: one frame of
+     25–55 ms whenever a *moving* list hit its top or bottom (History and
+     Library alike; a stretch from rest was smooth). Profile build traced
+     with `--ez trace-systrace true`: one `Canvas::saveLayer` of 23–53 ms on
+     the raster thread. `LiftScrollBehavior` (`lib/app/`) drops the
+     overscroll indicator; user tried it on the phone and chose "just stop".
+     Same edge hits then measured 0 late frames. `KNOWN_ISSUES.md`
+     `android-stretch-overscroll-hitches-when-a-list-hits-an-edge`.
+   - **Sync freeze**: every sync ends with `RebuildMuscleStimulusFromWorkoutHistory`
+     on the UI isolate; ~28 of its ~33 ms were `Uuid.v4()` making four secure-RNG
+     reads per id (one row per muscle per day of history). Found with the
+     VM service CPU profiler (`setFlag profiler=true`, `getCpuSamples`) on a
+     profile build. Switched to `MathRNG`: pull-to-refresh went from 40 + 21 ms
+     frames to one ~29 ms frame. The rest is the rebuild + bloc reloads on the
+     UI isolate; moving the rebuild to an isolate is the next step if it
+     matters. Pull-to-refresh also fires when a drag *starts* at the very top
+     (e.g. a second flick up) — test setups that overshoot the top trigger it.
 
 Branches 2 and 3 are one PR: **#221** (`feat/boot-animation` →
 `feat/offline-first-startup`). Retarget it to `main` once #220 merges.
@@ -87,7 +106,8 @@ runner image moved to `ubuntu-26.04`, whose default JDK is 25, and Gradle
 other PR against `main` fails the same way until then.
 
 Next steps:
-- ask whether History's top/bottom lag is gone (bar fix `813dcb8`);
+- push the floating-bar, stretch and sync-freeze commits and check CI
+  (the user confirmed on the phone on 2026-12-07: "Its smooth now");
 - find why swipes drop frames at 120 Hz (see the 2026-12-05 run below);
 - tick #220's checklist in the PR (with the user's OK);
 - retarget #221 to `main` once #220 merges.
@@ -127,8 +147,8 @@ Next steps:
     4.1 ms), so compare changes inside one run by toggling, not across runs.
 - **Ruled out by same-run A/B:** the background gradients and the muscle
   figure's `Opacity` layers (no difference).
-- **Stretch overscroll** costs about 10 late frames on History. It was kept
-  because it's the platform look.
+- **Stretch overscroll** was the edge-hit hitch (see above); removed on
+  2026-12-07 with `LiftScrollBehavior`.
 - **Log's stutter** (0–300 late frames, varying by run) is unexplained and
   probably throttling.
 - **Not tried:** the older Skia renderer (`--no-enable-impeller`). It's
@@ -177,20 +197,21 @@ Next steps:
   An APK built on another machine has a different key, and installing it
   replaces the app, wiping its data.
 - **CI pins Flutter 3.35.7 and Java 17.**
-- **Second machine** (Ubuntu 26.04, user `istinata`), set up 2026-12-04:
-  Flutter at `~/development/flutter`, Java 17 at `~/development/jdk-17`,
-  SDK at `~/Android/Sdk` (Flutter is configured to use them). Claude's
-  safety check blocks editing `~/.bashrc` and writing the git email, so the
-  user does those. The first machine's key was never copied: the app was
-  reinstalled (data came back from the server), so **the phone's app now
-  carries the Ubuntu machine's key** (certificate SHA-256 `eee65d7c…`),
-  and a build from the Windows machine will hit the same wipe problem
-  until the keys match. Either copy the Ubuntu
-  `~/.android/debug.keystore` to `C:\Users\<you>\.android\` (keep the old
-  one aside), or accept a reinstall and a fresh sign-in (synced data comes
-  back from the server; anything not synced is lost — open the app online
-  first). Install updates with `adb install -r`, which refuses a key
-  mismatch instead of wiping; `flutter install` uninstalls first.
+- **Two Ubuntu 26.04 machines, both user `istinata`**, Flutter at
+  `~/development/flutter`, Java 17 at `~/development/jdk-17`:
+  - machine A (set up 2026-12-02): SDK at `~/development/android-sdk`,
+    debug key SHA-256 `13:32:C6:A3…`;
+  - machine B (set up 2026-12-04): SDK at `~/Android/Sdk`, debug key
+    `eee65d7c…`.
+  Claude's safety check blocks editing `~/.bashrc` and writing the git
+  email, so the user does those. **On 2026-12-07 the phone's app was
+  reinstalled from machine A** (the user synced first, then signed in
+  again), so it now carries A's key; a build from B would wipe it. Either
+  copy A's `~/.android/debug.keystore` to B (keep B's aside) or accept a
+  reinstall and a fresh sign-in (synced data comes back from the server;
+  anything not synced is lost — sync first). Install updates with
+  `adb install -r`, which refuses a key mismatch instead of wiping;
+  `flutter install` uninstalls first.
 - **Don't pass `--no-pub` to `flutter build apk` after `flutter test`.** The
   test run leaves `integration_test` in the Android plugin list, and the
   release build fails with "package dev.flutter.plugins.integration_test
