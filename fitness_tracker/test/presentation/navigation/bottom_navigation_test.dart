@@ -719,6 +719,34 @@ void main() {
     expect(barShown(tester), 1);
   });
 
+  // A second finger tapping LOG while the first still drags History: the
+  // History drag's later updates must not hide the bar over Log.
+  testWidgets('a drag still running on the page left behind does not move '
+      'the bar', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final BuildContext context = tester.element(find.byType(PageView));
+    UserScrollNotification(
+      metrics: metricsFor(),
+      context: context,
+      direction: ScrollDirection.reverse,
+    ).dispatch(context);
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: context,
+      scrollDelta: 40,
+    ).dispatch(context);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
   // Log docks its own action bar on the shell's bar; hiding the shell's bar
   // would leave that dock stranded above an empty strip.
   testWidgets('scrolling the Log page does not move the bar', (

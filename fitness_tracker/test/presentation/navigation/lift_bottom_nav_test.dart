@@ -138,8 +138,13 @@ void main() {
         of: find.byType(LiftBottomNav),
         matching: find.byType(DecoratedBox),
       );
+      // Only the bar's own grounds: the fixture wraps the whole app in one
+      // too, and every box in the bar sits inside that.
       final Finder inGround = find.descendant(
-        of: find.byType(LiftGround),
+        of: find.descendant(
+          of: find.byType(LiftBottomNav),
+          matching: find.byType(LiftGround),
+        ),
         matching: find.byType(DecoratedBox),
       );
       final Set<DecoratedBox> groundBoxes = tester

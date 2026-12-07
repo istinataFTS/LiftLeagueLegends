@@ -171,14 +171,23 @@ void main() {
     }
   });
 
-  Widget buildSubject() {
+  Widget buildSubject({double barRoom = 0}) {
     return MultiBlocProvider(
       providers: <BlocProvider<dynamic>>[
         BlocProvider<HomeBloc>.value(value: homeBloc),
         BlocProvider<MuscleVisualBloc>.value(value: muscleVisualBloc),
         BlocProvider<ProfileCubit>.value(value: profileCubit),
       ],
-      child: const AppShell(home: HomePage(settings: settings)),
+      child: AppShell(
+        home: Builder(
+          builder: (BuildContext context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(padding: EdgeInsets.only(bottom: barRoom)),
+            child: const HomePage(settings: settings),
+          ),
+        ),
+      ),
     );
   }
 
@@ -241,6 +250,33 @@ void main() {
     await tester.pump();
 
     verify(() => homeBloc.add(const LoadHomeDataEvent())).called(1);
+  });
+
+  // The shell's bottom bar floats over the page and hands its height down
+  // as bottom padding. The error state can't scroll, so on a short screen a
+  // Retry centred over the full height sat partly behind the bar.
+  testWidgets('the error state keeps its Retry above the bottom bar', (
+    WidgetTester tester,
+  ) async {
+    const double barRoom = 106;
+    when(() => homeBloc.state).thenReturn(const HomeError('load failed'));
+    whenListen<HomeState>(
+      homeBloc,
+      const Stream<HomeState>.empty(),
+      initialState: const HomeError('load failed'),
+    );
+
+    await pumpAtPhoneWidth(
+      tester,
+      buildSubject(barRoom: barRoom),
+      physicalSize: const Size(1080, 1200),
+    );
+
+    final double screen = tester.getSize(find.byType(HomePage)).height;
+    expect(
+      tester.getBottomLeft(find.byKey(HomePage.homeRetryButtonKey)).dy,
+      lessThanOrEqualTo(screen - barRoom),
+    );
   });
 
   testWidgets('renders core loaded sections through stable feature keys', (

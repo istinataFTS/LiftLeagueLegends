@@ -121,6 +121,7 @@ class _BottomNavigationState extends State<BottomNavigation>
       _selectedIndex = index;
       _visitedTabs.add(index);
     });
+    _forgetUserScroll();
     _showBar();
     _scheduleNeighbourWarmUp();
 
@@ -152,6 +153,7 @@ class _BottomNavigationState extends State<BottomNavigation>
         _visitedTabs.add(index);
       });
     }
+    _forgetUserScroll();
     // A page arriving under a hidden bar would leave no visible way back out
     // of it.
     _showBar();
@@ -217,6 +219,14 @@ class _BottomNavigationState extends State<BottomNavigation>
       return;
     }
     _barController.reverse();
+  }
+
+  /// A drag can still be running on the page just left — a second finger
+  /// tapped a tab — and its later updates must not move the bar over the
+  /// new page.
+  void _forgetUserScroll() {
+    _userScroll = ScrollDirection.idle;
+    _scrollRun = 0;
   }
 
   void _showBarAtRest() {
