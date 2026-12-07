@@ -3,6 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/bloc/bloc_effects_mixin.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/time/clock.dart';
+import '../../../core/time/system_clock.dart';
+import '../../../core/utils/week_date_utils.dart';
 import '../../../domain/entities/nutrition_log.dart';
 import '../../../domain/usecases/nutrition_logs/add_nutrition_log.dart';
 import '../../../domain/usecases/nutrition_logs/delete_nutrition_log.dart';
@@ -145,7 +148,15 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
   final DeleteNutritionLog deleteNutritionLog;
   final GetDailyMacros getDailyMacros;
 
+  final Clock _clock;
+
   DateTime _currentDate = DateTime.now();
+
+  /// Whether the day shown was today when it was loaded. The shell keeps the
+  /// Log tabs alive, so the bloc can still hold yesterday after midnight; a
+  /// refresh then moves on to the new today. A day asked for explicitly (a
+  /// Log page opened for a past day) stays put.
+  bool _showsToday = false;
 
   NutritionLogBloc({
     required this.getLogsForDate,
@@ -153,7 +164,9 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     required this.updateNutritionLog,
     required this.deleteNutritionLog,
     required this.getDailyMacros,
-  }) : super(NutritionLogInitial()) {
+    Clock clock = const SystemClock(),
+  }) : _clock = clock,
+       super(NutritionLogInitial()) {
     on<LoadDailyLogsEvent>(_onLoadDailyLogs);
     on<AddNutritionLogEvent>(_onAddNutritionLog);
     on<UpdateNutritionLogEvent>(_onUpdateNutritionLog);
@@ -167,22 +180,23 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     Emitter<NutritionLogState> emit,
   ) async {
     emit(NutritionLogLoading());
-    _currentDate = event.date;
+    _setShownDay(event.date);
     await _loadDay(event.date, emit);
   }
 
   /// Reloads the day the entry was logged to, not the day loaded last. They
   /// differ when a Log tab that opened before midnight logs after it: the
-  /// entry lands on the new day, and that day is the one to show.
+  /// entry lands on the new day, and that day is the one to show. A failed
+  /// write leaves the shown day as it was.
   Future<void> _onAddNutritionLog(
     AddNutritionLogEvent event,
     Emitter<NutritionLogState> emit,
   ) async {
-    _currentDate = event.log.loggedAt;
     await _performNutritionMutation(
       emit,
       action: () => addNutritionLog(event.log),
       successMessage: 'Nutrition log added successfully',
+      reloadDate: event.log.loggedAt,
     );
   }
 
@@ -212,7 +226,7 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     RefreshDailyLogsEvent event,
     Emitter<NutritionLogState> emit,
   ) async {
-    _currentDate = event.date;
+    _setShownDay(event.date);
     await _loadDay(event.date, emit);
   }
 
@@ -224,13 +238,23 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
       return;
     }
 
+    final DateTime now = _clock.now();
+    if (_showsToday && !WeekDateUtils.isSameDay(_currentDate, now)) {
+      _currentDate = now;
+    }
     await _loadDay(_currentDate, emit, keepContentOnFailure: true);
+  }
+
+  void _setShownDay(DateTime date) {
+    _currentDate = date;
+    _showsToday = WeekDateUtils.isSameDay(date, _clock.now());
   }
 
   Future<void> _performNutritionMutation(
     Emitter<NutritionLogState> emit, {
     required Future<dynamic> Function() action,
     required String successMessage,
+    DateTime? reloadDate,
   }) async {
     final result = await action();
 
@@ -240,6 +264,7 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
         emitEffect(NutritionMutationFailedEffect(failure.message));
       },
       (_) async {
+        if (reloadDate != null) _setShownDay(reloadDate);
         await _loadDay(_currentDate, emit);
         emitEffect(NutritionLogSuccessEffect(successMessage));
       },

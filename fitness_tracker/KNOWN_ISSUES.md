@@ -1235,7 +1235,7 @@ Do not put a network call back on the cold-start path, and do not treat a null g
 - **Severity:** High
 - **Status:** Resolved-but-monitor
 - **First observed:** 2026-12-05
-- **Last verified:** 2026-12-05
+- **Last verified:** 2026-12-07
 - **Area:** other
 
 **Symptom**
@@ -1250,7 +1250,8 @@ The Log tabs stored "today" once, in `initState`, as `widget.initialDate ?? Date
 
 1. In a page the shell may keep alive, read "today" when it's needed: `DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();`. Do not store `DateTime.now()` in `initState` or a field.
 2. Take a `Clock` (default `const SystemClock()`) so tests can cross midnight with `FakeClock`.
-3. After adding an entry, reload the day the entry was saved to (`NutritionLogBloc._onAddNutritionLog` sets `_currentDate` from `loggedAt`).
+3. After adding an entry, reload the day the entry was saved to (`NutritionLogBloc._onAddNutritionLog` passes `loggedAt` as the day to reload, and only once the write succeeds).
+4. The bloc can still hold yesterday after midnight. When the day it shows was today when loaded, `RefreshCurrentDayLogsEvent` (sent after every sync) moves on to the new today, so "Today so far" comes back. A day asked for explicitly, like a Log page opened from History for a past day, stays put.
 
 **References**
 
