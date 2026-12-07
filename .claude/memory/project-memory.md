@@ -94,8 +94,13 @@ Branches are stacked; each builds on the one before:
      matters. Pull-to-refresh also fires when a drag *starts* at the very top
      (e.g. a second flick up) — test setups that overshoot the top trigger it.
 
-Branches 2 and 3 are one PR: **#221** (`feat/boot-animation` →
-`feat/offline-first-startup`). Retarget it to `main` once #220 merges.
+Branches 2 and 3 were **#221** (`feat/boot-animation` →
+`feat/offline-first-startup`), squash-merged on 2026-12-03 as `2546872`.
+Everything after it on `feat/boot-animation` (the Log fix, the bar work,
+the stretch and sync-freeze fixes) is **#222**, same head and base, opened
+2026-12-07. `1b6779c` merges the squash back so #222 shows only new files;
+its Commits tab still lists #221's old commits. Retarget #222 to `main`
+once #220 merges.
 
 **CI is green on #220 and #221** (2026-12-03). It had been failing at
 `flutter build apk --debug` with Gradle's "What went wrong: 25.0.5.1": the
@@ -106,11 +111,11 @@ runner image moved to `ubuntu-26.04`, whose default JDK is 25, and Gradle
 other PR against `main` fails the same way until then.
 
 Next steps:
-- push the floating-bar, stretch and sync-freeze commits and check CI
-  (the user confirmed on the phone on 2026-12-07: "Its smooth now");
+- watch #222's CI (the user confirmed History smooth on the phone on
+  2026-12-07);
 - find why swipes drop frames at 120 Hz (see the 2026-12-05 run below);
 - tick #220's checklist in the PR (with the user's OK);
-- retarget #221 to `main` once #220 merges.
+- retarget #222 to `main` once #220 merges.
 - The user keeps product notes in an untracked `idei.txt` at the repo
   root on the Ubuntu machine. It is deliberately not committed (public
   repo); ask them before reading or using it.
