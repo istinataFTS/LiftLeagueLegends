@@ -191,6 +191,22 @@ void main() {
     );
   });
 
+  test('every rebuilt record gets its own v4 id', () async {
+    await usecase(testUserId);
+
+    final List<String> ids = upsertedRecords.map((r) => r.id).toList();
+    expect(ids, isNotEmpty);
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(
+      ids.every(
+        (String id) => RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ).hasMatch(id),
+      ),
+      isTrue,
+    );
+  });
+
   test("does not touch another user's stimulus", () async {
     const otherUserId = 'user-other';
 
