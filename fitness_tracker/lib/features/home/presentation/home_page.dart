@@ -35,7 +35,10 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The bottom is left to the content, which runs under the shell's
+      // floating bottom bar and keeps clear of it itself.
       body: SafeArea(
+        bottom: false,
         child: BlocBuilder<HomeBloc, HomeState>(
           builder: (BuildContext context, HomeState homeState) {
             if (homeState is HomeLoading || homeState is HomeInitial) {

@@ -79,7 +79,17 @@ class _LogPageState extends State<LogPage> {
                 ],
               ),
             ),
-            Expanded(child: _buildContent()),
+            Expanded(
+              // Each tab docks its own action bar (or keypad) at the bottom,
+              // standing on the shell's bottom bar. Hiding the shell's bar
+              // would leave that dock stranded above an empty strip, so this
+              // page's vertical scrolling is kept from it.
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (ScrollNotification notification) =>
+                    notification.metrics.axis == Axis.vertical,
+                child: _buildContent(),
+              ),
+            ),
           ],
         ),
       ),

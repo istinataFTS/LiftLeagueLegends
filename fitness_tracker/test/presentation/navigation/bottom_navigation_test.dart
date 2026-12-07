@@ -336,10 +336,29 @@ void main() {
     ).dispatch(context);
   }
 
-  /// The slot the bar's row sits in. The test surface has no system inset,
-  /// so the whole bar is the slot — see `LiftBottomNav.visibility`.
-  double barHeight(WidgetTester tester) =>
-      tester.getSize(find.byType(LiftBottomNav)).height;
+  /// How much of the bar's row is in its slot: 1 shown, 0 slid out of view.
+  double barShown(WidgetTester tester) {
+    final SlideTransition slide = tester.widget<SlideTransition>(
+      find.descendant(
+        of: find.byType(LiftBottomNav),
+        matching: find.byType(SlideTransition),
+      ),
+    );
+    return 1 - slide.position.value.dy;
+  }
+
+  /// The page comes to rest — after the finger lifts, or a fling lands.
+  void scrollEnd(
+    WidgetTester tester, {
+    double pixels = 200,
+    double maxScrollExtent = 400,
+  }) {
+    final BuildContext context = tester.element(find.byType(PageView));
+    ScrollEndNotification(
+      metrics: metricsFor(pixels: pixels, maxScrollExtent: maxScrollExtent),
+      context: context,
+    ).dispatch(context);
+  }
 
   /// `pumpAndSettle` never returns here — HomePage holds an indeterminate
   /// `CircularProgressIndicator` in this file's fixture state — so the bar's
@@ -400,16 +419,13 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-    expect(shown, greaterThan(0));
-
     userScroll(tester, delta: 40);
     await settleBar(tester);
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
 
     userScroll(tester, delta: -40);
     await settleBar(tester);
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
   // The bar used to flip on every change of direction, so a finger that
@@ -420,38 +436,50 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
     userScroll(tester, delta: 10);
     userScroll(tester, delta: -8);
     userScroll(tester, delta: 12);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
-  // A bar that slid out of a slot which only collapsed at the end left an
-  // empty strip under the page while it moved, then filled it in one frame,
-  // and on the way back cut the page's bottom off in one frame. The page
-  // follows the bar instead.
-  testWidgets('the page grows with the bar as it hides, not in one jump', (
+  // The page used to grow and shrink with the bar: a layout of the whole page
+  // on every frame of the animation, and near the end of a page the content
+  // was pulled back under the finger. The bar floats over the page instead,
+  // and the page runs under it.
+  testWidgets('the page keeps its size while the bar hides', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double pageHeight = tester.getSize(find.byType(PageView)).height;
-    final double shown = barHeight(tester);
+    final Size screen = tester.getSize(find.byType(BottomNavigation));
+    expect(tester.getSize(find.byType(PageView)), screen);
 
     userScroll(tester, delta: 40);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final double midway = tester.getSize(find.byType(PageView)).height;
-    expect(midway, greaterThan(pageHeight));
-    expect(midway, lessThan(pageHeight + shown));
+    expect(barShown(tester), inExclusiveRange(0, 1));
+    expect(tester.getSize(find.byType(PageView)), screen);
 
     await settleBar(tester);
-    expect(tester.getSize(find.byType(PageView)).height, pageHeight + shown);
+    expect(barShown(tester), 0);
+    expect(tester.getSize(find.byType(PageView)), screen);
+  });
+
+  testWidgets('the pages are told how much room the bar takes', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double bar = tester.getSize(find.byType(LiftBottomNav)).height;
+    expect(bar, LiftBottomNav.rowHeight);
+    expect(
+      MediaQuery.paddingOf(tester.element(find.byType(HomePage))).bottom,
+      bar,
+    );
   });
 
   testWidgets('a page with nothing to scroll cannot hide the bar', (
@@ -460,55 +488,41 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
     // Home is exactly viewport-tall and keeps `AlwaysScrollableScrollPhysics`
     // for pull-to-refresh, so its refresh drag reports a scroll on a page
     // with a zero scroll extent.
     userScroll(tester, delta: 100, maxScrollExtent: 0);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
-  // Hiding would hand the page the bar's height, make everything fit, snap
-  // it back to the top and leave nothing to scroll the bar back with.
-  testWidgets('a page that would fit without the bar keeps it', (
-    WidgetTester tester,
-  ) async {
+  // The last rows sit in the room the page leaves for the bar; a bar that
+  // left there would only come straight back once the page stopped.
+  testWidgets('within a bar\'s height of the end the bar does not start to '
+      'hide', (WidgetTester tester) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
-    userScroll(
-      tester,
-      delta: 30,
-      pixels: 30,
-      maxScrollExtent: LiftBottomNav.rowHeight,
-    );
+    // At 350 of the default 400, 50 is left below the screen.
+    userScroll(tester, delta: 40, pixels: 350);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
-  // Seen on the phone at the bottom of a long History day: hiding there
-  // handed the page more height than it had content left for, so the page
-  // was pulled back down against the finger still pushing it up.
-  testWidgets('near the end of a page the bar stays', (
+  testWidgets('with more than a bar\'s height left the bar hides', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
-    // At 300 of the default 400, 100 is left below the screen: less than the
-    // bar's height twice over.
+    // At 300 of 400, 100 is left: hiding no longer moves the page, so the
+    // old margin of three bar heights is gone.
     userScroll(tester, delta: 40, pixels: 300);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 0);
   });
 
   // Seen in the phone's log: past the threshold the bar was asked to hide on
@@ -524,28 +538,80 @@ void main() {
     // 30 frames of 10 is under half a second, far from the end of the page.
     await dragFrames(tester, from: 100, step: 10);
 
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
   });
 
-  // A fast flick reached the end of the page while the bar was still on its
-  // way out; the height it handed over had nothing left to fill, so the page
-  // was pulled back under the finger. Near the end the bar comes back, which
-  // only ever takes height away.
-  testWidgets('scrolling into the end of a page brings the bar back', (
+  testWidgets('a page that comes to rest at its end brings the bar back', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
     await dragFrames(tester, from: 100, step: 10);
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
 
-    // From 1700 of 2000 to the end, the last frames inside the end room.
+    // From 1700 of 2000 into the end: the finger is still down, so the bar
+    // stays out of the way.
     await dragFrames(tester, from: 1700, step: 10);
     await settleBar(tester);
+    expect(barShown(tester), 0);
 
-    expect(barHeight(tester), shown);
+    scrollEnd(tester, pixels: 2000, maxScrollExtent: 2000);
+    await settleBar(tester);
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('a page that comes to rest short of its end leaves the bar '
+      'hidden', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await dragFrames(tester, from: 100, step: 10);
+    scrollEnd(tester, pixels: 400, maxScrollExtent: 2000);
+    await settleBar(tester);
+
+    expect(barShown(tester), 0);
+  });
+
+  // Seen on the phone: a flick reached the end of History while the bar was
+  // still on its way out, the bar turned round half-way, and the slow frame
+  // of the page landing came at the same moment — a stutter.
+  testWidgets('a flick that lands at the end lets the bar finish leaving, '
+      'then brings it back', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final double partWay = barShown(tester);
+    expect(partWay, inExclusiveRange(0, 1));
+
+    scrollEnd(tester, pixels: 400);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(barShown(tester), lessThan(partWay));
+
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+    await settleBar(tester);
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('scrolling down again cancels the bar coming back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    scrollEnd(tester, pixels: 400);
+    userScroll(tester, delta: 40);
+
+    await settleBar(tester);
+    await settleBar(tester);
+    expect(barShown(tester), 0);
   });
 
   testWidgets('a long drag up shows the bar while the finger still moves', (
@@ -554,13 +620,12 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
     await dragFrames(tester, from: 100, step: 10);
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
 
     await dragFrames(tester, from: 1000, step: -10);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
   testWidgets('reaching the top of the page brings the bar back', (
@@ -569,14 +634,13 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
     userScroll(tester, delta: 40);
     await settleBar(tester);
 
     userScroll(tester, delta: -5, pixels: 0);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
   testWidgets('a scroll the user did not make does not move the bar', (
@@ -585,7 +649,6 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
     final BuildContext context = tester.element(find.byType(PageView));
     ScrollUpdateNotification(
       metrics: metricsFor(),
@@ -594,7 +657,7 @@ void main() {
     ).dispatch(context);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
   // Collapsing rows, or picking a lighter day, can leave the page with
@@ -605,10 +668,9 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
     userScroll(tester, delta: 40);
     await settleBar(tester);
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
 
     final BuildContext page = tester.element(find.byType(HomePage));
     ScrollMetricsNotification(
@@ -617,7 +679,7 @@ void main() {
     ).dispatch(page);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
 
   testWidgets(
@@ -630,7 +692,7 @@ void main() {
 
       userScroll(tester, delta: 40);
       await settleBar(tester);
-      expect(barHeight(tester), 0);
+      expect(barShown(tester), 0);
 
       final BuildContext neighbour = tester.element(
         find.byType(LogPage, skipOffstage: false),
@@ -641,7 +703,7 @@ void main() {
       ).dispatch(neighbour);
       await settleBar(tester);
 
-      expect(barHeight(tester), 0);
+      expect(barShown(tester), 0);
     },
   );
 
@@ -651,12 +713,38 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
     userScroll(tester, delta: 100, axis: Axis.horizontal);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
+  });
+
+  // Log docks its own action bar on the shell's bar; hiding the shell's bar
+  // would leave that dock stranded above an empty strip.
+  testWidgets('scrolling the Log page does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final BuildContext content = tester.element(find.byType(LogExerciseTab));
+    final FixedScrollMetrics metrics = metricsFor();
+    UserScrollNotification(
+      metrics: metrics,
+      context: content,
+      direction: ScrollDirection.reverse,
+    ).dispatch(content);
+    ScrollUpdateNotification(
+      metrics: metrics,
+      context: content,
+      scrollDelta: 40,
+    ).dispatch(content);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
   });
 
   testWidgets('the pages either side are built while the page sits still', (

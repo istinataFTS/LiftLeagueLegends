@@ -11,6 +11,7 @@ import 'package:fitness_tracker/domain/repositories/app_session_repository.dart'
 import 'package:fitness_tracker/domain/repositories/user_profile_repository.dart';
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
 import 'package:fitness_tracker/features/profile/presentation/profile_page.dart';
+import 'package:fitness_tracker/features/profile/presentation/profile_page_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,7 +77,7 @@ void main() {
 
   // ProfilePage reads ProfileCubit from its ancestor. Each test pumps a
   // fresh BlocProvider so the cubit starts from ProfileState.initial().
-  Widget buildSubject() {
+  Widget buildSubject({double barRoom = 0}) {
     return BlocProvider<ProfileCubit>(
       create: (_) => ProfileCubit(
         repository: repository,
@@ -84,7 +85,15 @@ void main() {
         authSessionService: authSessionService,
         userProfileRepository: userProfileRepository,
       ),
-      child: const MaterialApp(home: ProfilePage()),
+      child: MaterialApp(
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(padding: EdgeInsets.only(bottom: barRoom)),
+          child: child!,
+        ),
+        home: const ProfilePage(),
+      ),
     );
   }
 
@@ -170,6 +179,29 @@ void main() {
       expect(find.text('marin@test.com'), findsOneWidget);
     },
   );
+
+  // The shell's bottom bar floats over the page, and the Scaffold hands its
+  // height down as bottom padding.
+  testWidgets('the list leaves the bottom bar its room at the end', (
+    WidgetTester tester,
+  ) async {
+    const double barRoom = 100;
+    when(() => repository.getCurrentSession()).thenAnswer(
+      (_) async => const Right(
+        AppSession(
+          user: AppUser(id: 'user-1', email: 'marin@test.com'),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildSubject(barRoom: barRoom));
+    await tester.pumpAndSettle();
+
+    final ListView list = tester.widget<ListView>(
+      find.byKey(ProfilePageKeys.refreshListKey),
+    );
+    expect(list.padding, const EdgeInsets.fromLTRB(20, 20, 20, 20 + barRoom));
+  });
 
   testWidgets('authenticated session without email uses fallback subtitle', (
     WidgetTester tester,

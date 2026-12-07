@@ -35,12 +35,11 @@ void main() {
   }
 
   group('LiftBottomNav', () {
-    // The bar hides on scroll, and for a while it took the system navigation
-    // inset down with it: the shell wrapped the whole bar — `SafeArea` and
-    // all — in the `SizeTransition`, so a collapsed bar handed the page the
-    // gesture/3-button strip's height as well as its own and the last rows of
-    // a scrolled list painted underneath Android's navigation bar.
-    testWidgets('a hidden bar still reserves the system navigation inset', (
+    // The page lies under the bar and is padded by its height. A bar that
+    // changed size as it hid laid the page out again on every frame of the
+    // animation, and near the end of a page pulled the content back under
+    // the finger.
+    testWidgets('the bar keeps its size while the row slides away', (
       WidgetTester tester,
     ) async {
       const double inset = 48;
@@ -54,33 +53,101 @@ void main() {
         buildSubject(visibility: controller, bottomInset: inset),
       );
 
-      final double shown = tester.getSize(find.byType(LiftBottomNav)).height;
-      expect(shown, greaterThan(inset));
+      final Size shown = tester.getSize(find.byType(LiftBottomNav));
+      expect(shown.height, LiftBottomNav.rowHeight + inset);
+      final double labelTop = tester.getTopLeft(find.text('HOME')).dy;
 
       controller.value = 0;
       await tester.pump();
 
-      // Collapsed to exactly the inset: the page gains the 58dp row and
-      // nothing else.
-      expect(tester.getSize(find.byType(LiftBottomNav)).height, inset);
+      expect(tester.getSize(find.byType(LiftBottomNav)), shown);
+      expect(
+        tester.getTopLeft(find.text('HOME')).dy,
+        labelTop + LiftBottomNav.rowHeight,
+      );
     });
 
-    testWidgets('the bar paints nothing of its own', (
+    // Content running underneath Android's gesture/3-button strip read as
+    // one overlapping mess with it.
+    testWidgets('the system navigation inset stays covered while the row is '
+        'away', (WidgetTester tester) async {
+      const double inset = 48;
+      final AnimationController controller = AnimationController(
+        vsync: const TestVSync(),
+        value: 0,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        buildSubject(visibility: controller, bottomInset: inset),
+      );
+
+      final Rect bar = tester.getRect(find.byType(LiftBottomNav));
+      // Each ground is the same const widget, so they are told apart by
+      // where they sit.
+      final Iterable<Rect> grounds = find
+          .descendant(
+            of: find.byType(LiftBottomNav),
+            matching: find.byType(LiftGround),
+          )
+          .evaluate()
+          .map((Element e) {
+            final RenderBox box = e.renderObject! as RenderBox;
+            return box.localToGlobal(Offset.zero) & box.size;
+          });
+      final Size screen =
+          tester.view.physicalSize / tester.view.devicePixelRatio;
+      // A screen-sized ground lined up with the screen's bottom edge, under
+      // the inset strip.
+      expect(
+        grounds.where(
+          (Rect r) => r.bottom == bar.bottom && r.height == screen.height,
+        ),
+        isNotEmpty,
+      );
+    });
+
+    testWidgets('a hidden row lets taps through to the page', (
       WidgetTester tester,
     ) async {
+      final AnimationController controller = AnimationController(
+        vsync: const TestVSync(),
+        value: 0,
+      );
+      addTearDown(controller.dispose);
+      final List<int> taps = <int>[];
+
+      await tester.pumpWidget(
+        buildSubject(visibility: controller, onTap: taps.add),
+      );
+
+      final Rect bar = tester.getRect(find.byType(LiftBottomNav));
+      await tester.tapAt(bar.center);
+      expect(taps, isEmpty);
+    });
+
+    testWidgets('the bar paints only the ground', (WidgetTester tester) async {
       await tester.pumpWidget(buildSubject());
 
       // No slab and no bounding hairline: the bar stands on `LiftGround` the
-      // way the Log page's tab strip does, and the ground runs straight
-      // through it. Anything else read as a docked chrome bar and drew a
-      // second horizontal line under pages that already end in one.
-      final Iterable<DecoratedBox> boxes = tester.widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(LiftBottomNav),
-          matching: find.byType(DecoratedBox),
-        ),
+      // way the Log page's tab strip does. It floats over the page, so it
+      // paints the slice of the ground under it, lined up with the screen —
+      // anything else read as a docked chrome bar and drew a second
+      // horizontal line under pages that already end in one.
+      final Finder inBar = find.descendant(
+        of: find.byType(LiftBottomNav),
+        matching: find.byType(DecoratedBox),
       );
-      expect(boxes, isEmpty);
+      final Finder inGround = find.descendant(
+        of: find.byType(LiftGround),
+        matching: find.byType(DecoratedBox),
+      );
+      final Set<DecoratedBox> groundBoxes = tester
+          .widgetList<DecoratedBox>(inGround)
+          .toSet();
+      for (final DecoratedBox box in tester.widgetList<DecoratedBox>(inBar)) {
+        expect(groundBoxes, contains(box));
+      }
 
       final Iterable<Container> containers = tester.widgetList<Container>(
         find.descendant(

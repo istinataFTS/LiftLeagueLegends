@@ -32,7 +32,13 @@ class ProfileContent extends StatelessWidget {
       color: AppTheme.primaryOrange,
       child: ListView(
         key: ProfilePageKeys.refreshListKey,
-        padding: const EdgeInsets.all(20),
+        // Plus room for the shell's bottom bar, which floats over the page.
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          20 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: <Widget>[
           const SizedBox(height: 20),
           _ProfileHeader(viewData: viewData),

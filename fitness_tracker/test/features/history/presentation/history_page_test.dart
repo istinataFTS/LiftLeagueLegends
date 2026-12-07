@@ -8,6 +8,7 @@ import 'package:fitness_tracker/domain/entities/nutrition_log.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
 import 'package:fitness_tracker/features/history/history.dart';
 import 'package:fitness_tracker/features/history/presentation/widgets/history_calendar_widget.dart';
+import 'package:fitness_tracker/features/history/presentation/widgets/history_day_content.dart';
 import 'package:fitness_tracker/domain/entities/app_settings.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/injection/injection_container.dart' as di;
@@ -108,7 +109,7 @@ void main() {
     }
   });
 
-  Widget buildSubject(HistoryState historyState) {
+  Widget buildSubject(HistoryState historyState, {double barRoom = 0}) {
     when(() => historyBloc.state).thenReturn(historyState);
     whenListen(
       historyBloc,
@@ -122,7 +123,14 @@ void main() {
           BlocProvider<HistoryBloc>.value(value: historyBloc),
           BlocProvider<ExerciseBloc>.value(value: exerciseBloc),
         ],
-        child: const HistoryPage(settings: AppSettings.defaults()),
+        child: Builder(
+          builder: (BuildContext context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(padding: EdgeInsets.only(bottom: barRoom)),
+            child: const HistoryPage(settings: AppSettings.defaults()),
+          ),
+        ),
       ),
     );
   }
@@ -156,6 +164,47 @@ void main() {
       expect(find.text('Nutrition history'), findsOneWidget);
       expect(find.text('Bench Press'), findsOneWidget);
       expect(find.text('Chicken Bowl'), findsOneWidget);
+    });
+
+    // The shell's bottom bar floats over the page, and the Scaffold hands
+    // its height down as bottom padding.
+    testWidgets('the end of the day sits above the bottom bar', (tester) async {
+      const double barRoom = 100;
+      tester.view.physicalSize = const Size(1080, 1200);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final HistoryLoaded state = HistoryLoaded(
+        currentMonth: januaryMonth,
+        monthSets: <DateTime, List<WorkoutSet>>{
+          selectedDate: <WorkoutSet>[workoutSet],
+        },
+        monthNutritionLogs: <DateTime, List<NutritionLog>>{
+          selectedDate: <NutritionLog>[nutritionLog],
+        },
+        selectedDate: selectedDate,
+        selectedDateSets: <WorkoutSet>[workoutSet],
+        selectedDateNutritionLogs: <NutritionLog>[nutritionLog],
+      );
+
+      await tester.pumpWidget(buildSubject(state, barRoom: barRoom));
+      await tester.pumpAndSettle();
+
+      final ScrollPosition position = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(SingleChildScrollView),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(position.maxScrollExtent, greaterThan(0));
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getBottomLeft(find.byType(HistoryDayContent)).dy,
+        400 - barRoom,
+      );
     });
 
     testWidgets('shows error state and retry action dispatches load event', (

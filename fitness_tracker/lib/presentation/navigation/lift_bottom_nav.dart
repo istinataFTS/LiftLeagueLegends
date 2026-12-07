@@ -14,16 +14,21 @@ import '../shared/widgets/lift_tab_selector.dart';
 /// Everything that made it read as a different app is gone — the label is now
 /// mono caps at [LiftText.labelMedium].
 ///
-/// ### The bar draws nothing
+/// ### The bar draws nothing but the ground
 ///
-/// No fill, no bounding rule, no marker. It is a row of five labels standing
-/// directly on [LiftGround], the same way the Log page's tab strip stands on
-/// it, and the only thing that separates the active destination from the
-/// other four is [LiftColors.actionTint] on its icon and label. A
+/// No slab, no bounding rule, no marker. It is a row of five labels standing
+/// on [LiftGround], the same way the Log page's tab strip stands on it, and
+/// the only thing that separates the active destination from the other four
+/// is [LiftColors.actionTint] on its icon and label. A
 /// [LiftColors.panelBottom] slab under a [LiftColors.rule] hairline read as a
 /// docked chrome bar bolted to the bottom of the app rather than as part of
 /// the page — and the hairline in particular drew a second horizontal line
 /// under pages that already end in one.
+///
+/// The bar floats over the page (the shell's `Scaffold.extendBody`), so it
+/// does paint one thing: the slice of [LiftGround] that lies under it, lined
+/// up with the screen, which hides the content scrolling behind it and reads
+/// as the same ground.
 ///
 /// Icons stay: five destinations at this width leave too little room for the
 /// label to carry the tab alone, and unlike the three-way Log selector these
@@ -39,21 +44,29 @@ class LiftBottomNav extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onTap;
 
-  /// Drives hide-on-scroll: 1 shows the row, 0 collapses it to nothing.
+  /// Drives hide-on-scroll: 1 shows the row, 0 slides it out of view.
   ///
-  /// The collapse deliberately happens **inside** the [SafeArea], not around
-  /// it. Wrapping the whole bar — inset included — in the transition handed
-  /// the system gesture/3-button strip's height back to the page as the bar
-  /// left, so a scrolled list ran its last rows underneath Android's
-  /// navigation bar and the two read as one overlapping mess. Collapsing only
-  /// the 58dp row keeps `viewPadding.bottom` reserved for the whole
-  /// animation: the page gains the bar's height and never the system inset.
+  /// The row slides down inside its own 58dp slot, and the bar's size never
+  /// changes. The page lies under the bar and is padded by its full height,
+  /// so the bar moving never lays the page out again: when it changed size,
+  /// the page grew and shrank with it, which pulled the content back under
+  /// the finger when it hid near the end of a page and cost a layout of the
+  /// whole page on every frame of the animation.
+  ///
+  /// Only the row slides. The strip under it, the system gesture/3-button
+  /// inset, keeps its ground at all times: content running underneath
+  /// Android's navigation bar read as one overlapping mess.
   ///
   /// Null (the dev preview) means always shown.
   final Animation<double>? visibility;
 
-  /// The row's height, which is what the page gains while the bar is hidden.
+  /// The row's height: the slot the row slides out of.
   static const double rowHeight = 58;
+
+  static final Animatable<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 1),
+    end: Offset.zero,
+  );
 
   static const List<_NavDestination> _destinations = <_NavDestination>[
     _NavDestination(
@@ -95,16 +108,31 @@ class LiftBottomNav extends StatelessWidget {
     );
 
     final Animation<double>? visibility = this.visibility;
+    final double inset = MediaQuery.paddingOf(context).bottom;
 
-    return SafeArea(
-      top: false,
-      child: visibility == null
-          ? row
-          : SizeTransition(
-              sizeFactor: visibility,
-              axisAlignment: -1,
-              child: row,
+    final Widget shownRow = _ScreenGround(
+      bottomGap: inset,
+      child: SafeArea(top: false, bottom: false, child: row),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (visibility == null)
+          shownRow
+        else
+          ClipRect(
+            child: SlideTransition(
+              position: visibility.drive(_slide),
+              child: shownRow,
             ),
+          ),
+        if (inset > 0)
+          _ScreenGround(
+            bottomGap: 0,
+            child: SizedBox(height: inset, width: double.infinity),
+          ),
+      ],
     );
   }
 
@@ -151,6 +179,38 @@ class LiftBottomNav extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Paints the part of [LiftGround] that lies under [child], for a box whose
+/// bottom edge sits [bottomGap] above the bottom of the screen.
+///
+/// The ground is a screen-sized gradient, so a flat fill — even
+/// [LiftColors.background] — read as a slab against it. This lays a
+/// screen-sized [LiftGround] under the box, lined up with the screen's
+/// bottom edge, and the [Stack] clips it to the box. While the row slides the
+/// fill moves with it; over 58dp the gradient changes by about one level of
+/// one colour channel, which does not show.
+class _ScreenGround extends StatelessWidget {
+  const _ScreenGround({required this.bottomGap, required this.child});
+
+  final double bottomGap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: <Widget>[
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: -bottomGap,
+          height: MediaQuery.sizeOf(context).height,
+          child: const LiftGround(child: SizedBox.expand()),
+        ),
+        child,
+      ],
     );
   }
 }

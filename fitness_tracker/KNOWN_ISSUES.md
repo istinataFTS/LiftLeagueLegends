@@ -113,6 +113,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 10. [body-overlays-are-registered-to-the-base-arts-ink-box](#body-overlays-are-registered-to-the-base-arts-ink-box)
 11. [app-would-not-open-offline-identity-tied-to-gotrue-session](#app-would-not-open-offline-identity-tied-to-gotrue-session)
 12. [kept-alive-log-tabs-must-not-cache-today](#kept-alive-log-tabs-must-not-cache-today)
+13. [shell-pages-run-under-the-floating-bottom-bar](#shell-pages-run-under-the-floating-bottom-bar)
 
 ---
 
@@ -1227,4 +1228,36 @@ The Log tabs stored "today" once, in `initState`, as `widget.initialDate ?? Date
 - `lib/features/log/application/nutrition_log_bloc.dart` — `_onAddNutritionLog`
 - `lib/presentation/navigation/bottom_navigation.dart` — pages kept alive and built while idle
 - `test/features/log/widgets/log_exercise_tab_test.dart` — "a set logged after midnight goes to the new day"
+- PR `#221` — found while testing on a phone
+
+---
+
+### shell-pages-run-under-the-floating-bottom-bar
+
+- **Severity:** Low
+- **Status:** Active
+- **First observed:** 2026-12-07
+- **Last verified:** 2026-12-07
+- **Area:** other
+
+**Symptom**
+
+A page shown in the bottom-navigation shell has its last rows hidden behind the bottom bar, and they can't be scrolled into view. Or a page that wraps itself in a bottom `SafeArea` shows an empty strip of ground where the bar was once the bar slides away.
+
+**Root cause**
+
+The shell's `Scaffold` uses `extendBody: true`, so every page is laid out under the bar, and the bar's full height (its 58dp row plus the system navigation inset) arrives as `MediaQuery.padding.bottom`. The bar slides its row out of view without changing size, so the page never has to lay itself out again while the bar moves. It used to grow and shrink with the bar: a whole-page layout on every frame of the animation, and near the end of a page the content was pulled back under the finger. A fast flick to the bottom of History also turned the bar round half-way out, which read as a stutter.
+
+**Workaround / fix**
+
+1. End each page's scrolling content with `MediaQuery.paddingOf(context).bottom` of room: a `SingleChildScrollView`/`ListView` bottom padding, or a trailing sliver. `LibraryTabScrollView` adds it for both Library tabs, and `librarySliverFill` keeps a fill's content clear of the bar instead of adding scroll.
+2. Don't consume the padding with a page-level `SafeArea` (use `SafeArea(bottom: false)`): that reserves a fixed slot and leaves an empty strip when the bar hides.
+3. A page with its own bottom dock (Log) keeps its vertical scroll notifications from the shell, so the bar stays and the dock's `SafeArea` stands it on top of the bar.
+
+**References**
+
+- `lib/presentation/navigation/bottom_navigation.dart` — `extendBody`, `_onScroll`
+- `lib/presentation/navigation/lift_bottom_nav.dart` — `visibility`, `_ScreenGround`
+- `lib/features/log/presentation/pages/log_page.dart` — vertical scroll kept from the shell
+- `test/presentation/navigation/bottom_navigation_test.dart` — "a flick that lands at the end lets the bar finish leaving, then brings it back"
 - PR `#221` — found while testing on a phone
