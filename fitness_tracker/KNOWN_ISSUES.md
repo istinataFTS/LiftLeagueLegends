@@ -98,6 +98,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 
 1. [dart-define-is-build-time-not-runtime](#dart-define-is-build-time-not-runtime)
 2. [supabase-disabled-by-default](#supabase-disabled-by-default)
+3. [android-stretch-overscroll-hitches-when-a-list-hits-an-edge](#android-stretch-overscroll-hitches-when-a-list-hits-an-edge)
 
 ### Other
 
@@ -857,6 +858,37 @@ Normal runs need no flags. To run with no backend, build with `--dart-define=ENA
 - `lib/config/env_config.dart` — `EnvConfig.enableSupabase`, `EnvConfig.isSupabaseConfigured`
 - `CLAUDE.md` — Flutter compile-time config section
 - Commit `c658ef9` — production defaults baked in
+
+---
+
+### android-stretch-overscroll-hitches-when-a-list-hits-an-edge
+
+- **Severity:** Low
+- **Status:** Mitigated
+- **First observed:** 2026-12-07
+- **Last verified:** 2026-12-07
+- **Area:** platform
+
+**Symptom**
+
+Scrolling is smooth until a moving list hits its top or bottom; that frame takes 25–55 ms (3–6 frames lost at 120 Hz), worst when a fast flick lands. A stretch started from rest at an edge is smooth, so the hitch looks tied to particular spots on a page, or to the bottom bar, which moves at about the same moment.
+
+**Root cause**
+
+Material 3 on Android wraps every scrollable in `StretchingOverscrollIndicator`, which draws the scrollable through a `Transform` with `filterQuality: FilterQuality.medium` whenever the stretch is non-zero — an off-screen layer. In a profile build traced with `--ez trace-systrace true`, almost all of the slow frame was one `Canvas::saveLayer` call on the raster thread (23–53 ms, against about 1.3 ms for a whole normal frame) on a Galaxy S22 Ultra (Exynos 2200, Impeller on Vulkan). It happened on History and on Library alike.
+
+**Workaround / fix**
+
+1. The app uses `LiftScrollBehavior`, which builds no overscroll indicator: lists stop at their edges. With it, the same edge hits measured 0 slow frames.
+2. Do not bring back `MaterialScrollBehavior`'s default indicator, or a `ScrollConfiguration` that re-enables it on one screen, without measuring an edge hit on a phone first.
+3. When measuring an edge hit, don't overshoot the top in the setup: that fires pull-to-refresh, and its sync can land mid-measurement as a separate 36 ms main-thread stall.
+
+**References**
+
+- `lib/app/lift_scroll_behavior.dart` — the behaviour and the numbers
+- `lib/app/app.dart` — `scrollBehavior`
+- `test/app/lift_scroll_behavior_test.dart`
+- PR `#221` — found while testing on a phone
 
 ---
 

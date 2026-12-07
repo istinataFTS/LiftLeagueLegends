@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -12,6 +10,7 @@ import '../injection/injection_container.dart' as di;
 import '../presentation/navigation/bottom_navigation.dart';
 import 'auth_gate.dart';
 import 'auth_session_shell.dart';
+import 'lift_scroll_behavior.dart';
 import 'listeners/app_domain_effects_listener.dart';
 import 'listeners/sync_completion_listener.dart';
 import 'reauth_banner.dart';
@@ -98,14 +97,7 @@ class AppShell extends StatelessWidget {
       // [AppRouter.onGenerateRoute] via `Navigator.pushNamed`.
       home: home,
       onGenerateRoute: AppRouter.onGenerateRoute,
-      scrollBehavior: const MaterialScrollBehavior().copyWith(
-        dragDevices: const <PointerDeviceKind>{
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.touch,
-          PointerDeviceKind.stylus,
-          PointerDeviceKind.unknown,
-        },
-      ),
+      scrollBehavior: const LiftScrollBehavior(),
     );
   }
 }
