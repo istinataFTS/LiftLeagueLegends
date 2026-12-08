@@ -26,6 +26,7 @@ class FakeNutritionLogState extends Fake implements NutritionLogState {}
 
 void main() {
   late MockNutritionLogBloc nutritionBloc;
+  late VoidCallback rebuildPage;
 
   setUpAll(() {
     registerFallbackValue(FakeNutritionLogEvent());
@@ -62,8 +63,15 @@ void main() {
       initialState: seed,
     );
 
-    Widget child = Scaffold(
-      body: LogMacrosTab(initialDate: initialDate, clock: clock),
+    // Rebuilding this, as the Log page does on a segment tap, hands the tab
+    // a new widget.
+    Widget child = StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) {
+        rebuildPage = () => setState(() {});
+        return Scaffold(
+          body: LogMacrosTab(initialDate: initialDate, clock: clock),
+        );
+      },
     );
 
     if (mediaQuery != null) {
@@ -189,6 +197,33 @@ void main() {
 
     // The shell builds this page ahead of time and keeps it alive, so it can
     // open before midnight and log after it.
+    // Kept alive across midnight: rebuilt by its page, the tab asks the log
+    // to catch up to today, without waiting for a sync.
+    testWidgets('rebuilt by its page, it asks the log to catch up to today', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+
+      rebuildPage();
+      await tester.pump();
+
+      verify(() => nutritionBloc.add(const CatchUpToTodayEvent())).called(1);
+    });
+
+    testWidgets('a tab opened for a set day never asks to catch up', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject(initialDate: DateTime(2026, 12, 2)));
+      await tester.pumpAndSettle();
+
+      rebuildPage();
+      await tester.pump();
+
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+    });
+
     testWidgets('an entry logged after midnight goes to the new day', (
       tester,
     ) async {

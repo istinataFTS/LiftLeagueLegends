@@ -853,6 +853,28 @@ void main() {
     expect(page<HistoryPage>(), same(history));
   });
 
+  // The Log tabs are kept alive, so after midnight they would show yesterday
+  // until a sync; coming back to the tab catches up.
+  testWidgets('coming back to Log asks the nutrition log to catch up to '
+      'today', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    verifyNever(() => nutritionLogBloc.add(const CatchUpToTodayEvent()));
+
+    await tester.tap(find.text('HOME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    verify(() => nutritionLogBloc.add(const CatchUpToTodayEvent())).called(1);
+  });
+
   testWidgets('opening History eagerly loads exercise and meal library data', (
     WidgetTester tester,
   ) async {

@@ -369,12 +369,17 @@ class _BottomNavigationState extends State<BottomNavigation>
   }
 
   void _ensureNutritionLogDataLoaded() {
+    final NutritionLogBloc nutritionLogBloc = context.read<NutritionLogBloc>();
     if (_didRequestNutritionLogData) {
+      // The Log tabs are kept alive, and the bloc they share may hold another
+      // day by now: yesterday after midnight, or a past day a History sheet
+      // loaded. Entering the tab brings it back to today.
+      nutritionLogBloc.add(const CatchUpToTodayEvent());
       return;
     }
 
     _didRequestNutritionLogData = true;
-    context.read<NutritionLogBloc>().add(LoadDailyLogsEvent(DateTime.now()));
+    nutritionLogBloc.add(LoadDailyLogsEvent(DateTime.now()));
   }
 
   /// Each page's widget, built once per settings value. The shell rebuilds

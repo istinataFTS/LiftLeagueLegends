@@ -75,6 +75,17 @@ class RefreshCurrentDayLogsEvent extends NutritionLogEvent {
   const RefreshCurrentDayLogsEvent();
 }
 
+/// Loads today unless the bloc already holds it; otherwise does nothing,
+/// without a read. Sent only by the screens that show today, while they are
+/// on screen: the shell entering its Log tab, and the Macros and Meal tabs
+/// rebuilt by their page. A tab kept alive across midnight catches up
+/// without waiting for a sync, and a past day a History sheet loaded is
+/// replaced once that sheet has closed and the Log tab is back. A sheet is
+/// modal, so this never runs while one shows its day.
+class CatchUpToTodayEvent extends NutritionLogEvent {
+  const CatchUpToTodayEvent();
+}
+
 // ==================== States ====================
 
 abstract class NutritionLogState extends Equatable {
@@ -173,6 +184,7 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     on<DeleteNutritionLogEvent>(_onDeleteNutritionLog);
     on<RefreshDailyLogsEvent>(_onRefreshDailyLogs);
     on<RefreshCurrentDayLogsEvent>(_onRefreshCurrentDayLogs);
+    on<CatchUpToTodayEvent>(_onCatchUpToToday);
   }
 
   Future<void> _onLoadDailyLogs(
@@ -239,11 +251,26 @@ class NutritionLogBloc extends Bloc<NutritionLogEvent, NutritionLogState>
     }
 
     final DateTime now = _clock.now();
-    if (_showsToday && !WeekDateUtils.isSameDay(_currentDate, now)) {
-      _currentDate = now;
-    }
+    if (_dayHasTurned(now)) _currentDate = now;
     await _loadDay(_currentDate, emit, keepContentOnFailure: true);
   }
+
+  Future<void> _onCatchUpToToday(
+    CatchUpToTodayEvent event,
+    Emitter<NutritionLogState> emit,
+  ) async {
+    if (state is NutritionLogInitial || state is NutritionLogLoading) {
+      return;
+    }
+
+    final DateTime now = _clock.now();
+    if (WeekDateUtils.isSameDay(_currentDate, now)) return;
+    _setShownDay(now);
+    await _loadDay(_currentDate, emit, keepContentOnFailure: true);
+  }
+
+  bool _dayHasTurned(DateTime now) =>
+      _showsToday && !WeekDateUtils.isSameDay(_currentDate, now);
 
   void _setShownDay(DateTime date) {
     _currentDate = date;

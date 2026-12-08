@@ -580,4 +580,80 @@ void main() {
       await bloc.close();
     });
   });
+
+  // Sent when the Log tab is entered or rebuilt: a tab kept alive across
+  // midnight catches up without waiting for a sync.
+  group('CatchUpToTodayEvent', () {
+    void stubReads() {
+      when(
+        () => mockGetLogs(any()),
+      ).thenAnswer((_) async => const Right(<NutritionLog>[]));
+      when(
+        () => mockGetMacros(any()),
+      ).thenAnswer((_) async => const Right(_macros));
+    }
+
+    test('loads the new day once the shown day, today when loaded, has '
+        'passed', () async {
+      stubReads();
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 4, 23, 50));
+      final NutritionLogBloc bloc = buildBloc(clock: clock);
+
+      bloc.add(LoadDailyLogsEvent(clock.now()));
+      await Future<void>.delayed(Duration.zero);
+      clock.advance(const Duration(minutes: 20));
+      bloc.add(const CatchUpToTodayEvent());
+      await Future<void>.delayed(Duration.zero);
+
+      verify(() => mockGetLogs(DateTime(2026, 12, 5, 0, 10))).called(1);
+      expect(
+        bloc.state,
+        isA<DailyLogsLoaded>().having(
+          (DailyLogsLoaded s) => s.date,
+          'date',
+          DateTime(2026, 12, 5, 0, 10),
+        ),
+      );
+      await bloc.close();
+    });
+
+    test('does nothing on the same day', () async {
+      stubReads();
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 4, 9));
+      final NutritionLogBloc bloc = buildBloc(clock: clock);
+
+      bloc.add(LoadDailyLogsEvent(clock.now()));
+      await Future<void>.delayed(Duration.zero);
+      clock.advance(const Duration(hours: 1));
+      bloc.add(const CatchUpToTodayEvent());
+      await Future<void>.delayed(Duration.zero);
+
+      verify(() => mockGetLogs(any())).called(1);
+      await bloc.close();
+    });
+
+    // A History sheet loaded a past day into the shared bloc; it has closed
+    // and the Log tab, which shows today, is back.
+    test('replaces a past day a History sheet left behind', () async {
+      stubReads();
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 5, 10));
+      final NutritionLogBloc bloc = buildBloc(clock: clock);
+
+      bloc.add(LoadDailyLogsEvent(DateTime(2026, 12, 2)));
+      await Future<void>.delayed(Duration.zero);
+      bloc.add(const CatchUpToTodayEvent());
+      await Future<void>.delayed(Duration.zero);
+
+      verify(() => mockGetLogs(DateTime(2026, 12, 5, 10))).called(1);
+      expect(
+        bloc.state,
+        isA<DailyLogsLoaded>().having(
+          (DailyLogsLoaded s) => s.date,
+          'date',
+          DateTime(2026, 12, 5, 10),
+        ),
+      );
+      await bloc.close();
+    });
+  });
 }

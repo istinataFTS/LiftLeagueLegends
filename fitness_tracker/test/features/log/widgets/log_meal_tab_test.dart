@@ -33,6 +33,7 @@ class FakeMealState extends Fake implements MealState {}
 
 void main() {
   late MockNutritionLogBloc nutritionBloc;
+  late VoidCallback rebuildPage;
   late MockMealBloc mealBloc;
 
   final List<Meal> meals = <Meal>[
@@ -111,14 +112,53 @@ void main() {
           BlocProvider<NutritionLogBloc>.value(value: nutritionBloc),
           BlocProvider<MealBloc>.value(value: mealBloc),
         ],
-        child: Scaffold(
-          body: LogMealTab(initialDate: initialDate, clock: clock),
+        // Rebuilding this, as the Log page does on a segment tap, hands the tab
+        // a new widget.
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            rebuildPage = () => setState(() {});
+            return Scaffold(
+              body: LogMealTab(initialDate: initialDate, clock: clock),
+            );
+          },
         ),
       ),
     );
   }
 
   group('LogMealTab', () {
+    // Kept alive across midnight: rebuilt by its page, the tab asks the log
+    // to catch up to today, without waiting for a sync.
+    testWidgets('rebuilt by its page, it asks the log to catch up to today', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject(mealState: MealsLoaded(meals)));
+      await tester.pumpAndSettle();
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+
+      rebuildPage();
+      await tester.pump();
+
+      verify(() => nutritionBloc.add(const CatchUpToTodayEvent())).called(1);
+    });
+
+    testWidgets('a tab opened for a set day never asks to catch up', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(
+          mealState: MealsLoaded(meals),
+          initialDate: DateTime(2026, 12, 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      rebuildPage();
+      await tester.pump();
+
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+    });
+
     testWidgets(
       'select-meal bar shows the default prompt before any selection',
       (tester) async {

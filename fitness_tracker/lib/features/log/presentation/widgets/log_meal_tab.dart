@@ -113,6 +113,16 @@ class _LogMealTabState extends State<LogMealTab> {
   }
 
   @override
+  void didUpdateWidget(covariant LogMealTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Rebuilt by its page (a segment tap, say): a tab kept alive across
+    // midnight catches up to the new day without waiting for a sync.
+    if (widget.initialDate == null) {
+      context.read<NutritionLogBloc>().add(const CatchUpToTodayEvent());
+    }
+  }
+
+  @override
   void dispose() {
     _nutritionEffectsSub?.cancel();
     _logCooldownTimer?.cancel();

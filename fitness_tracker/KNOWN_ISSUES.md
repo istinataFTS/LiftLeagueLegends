@@ -1251,7 +1251,8 @@ The Log tabs stored "today" once, in `initState`, as `widget.initialDate ?? Date
 1. In a page the shell may keep alive, read "today" when it's needed: `DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();`. Do not store `DateTime.now()` in `initState` or a field.
 2. Take a `Clock` (default `const SystemClock()`) so tests can cross midnight with `FakeClock`.
 3. After adding an entry, reload the day the entry was saved to (`NutritionLogBloc._onAddNutritionLog` passes `loggedAt` as the day to reload, and only once the write succeeds).
-4. The bloc can still hold yesterday after midnight. When the day it shows was today when loaded, `RefreshCurrentDayLogsEvent` (sent after every sync) moves on to the new today, so "Today so far" comes back. A day asked for explicitly, like a Log page opened from History for a past day, stays put.
+4. The bloc can still hold yesterday after midnight, or a past day a History sheet loaded (the bloc is shared). After a sync, `RefreshCurrentDayLogsEvent` moves on to the new today only when the shown day was today when loaded: a sync can finish while a History sheet shows its day. `CatchUpToTodayEvent` loads today whenever another day is held; only the screens that show today send it, while on screen (the shell entering its Log tab, the Macros and Meal tabs rebuilt by their page), and a History sheet is modal, so it never overwrites a day being shown.
+5. `LogPage` hands its tabs its own `initialDate` — null in the shell. It used to pass `widget.initialDate ?? DateTime.now()`, which pinned the day the page was last built, so the tab-level fix above never reached the shell's tabs.
 
 **References**
 
