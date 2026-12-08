@@ -7,7 +7,13 @@ import '../application/sign_in_cubit.dart';
 import 'sign_up_page.dart';
 
 class SignInPage extends StatelessWidget {
-  const SignInPage({super.key});
+  const SignInPage({super.key, this.lockedEmail});
+
+  /// Set when the page re-signs-in an account that is already on the phone
+  /// (pushed by the "Sign in again to sync" banner). The email field is
+  /// pre-filled and read-only and the sign-up link is hidden, so the
+  /// re-sign-in can't switch to a different account.
+  final String? lockedEmail;
 
   static const Key emailFieldKey = Key('sign_in_email_field');
   static const Key passwordFieldKey = Key('sign_in_password_field');
@@ -18,13 +24,15 @@ class SignInPage extends StatelessWidget {
     return BlocProvider<SignInCubit>(
       create: (_) =>
           SignInCubit(authSessionService: di.sl<AuthSessionService>()),
-      child: const _SignInView(),
+      child: _SignInView(lockedEmail: lockedEmail),
     );
   }
 }
 
 class _SignInView extends StatefulWidget {
-  const _SignInView();
+  const _SignInView({required this.lockedEmail});
+
+  final String? lockedEmail;
 
   @override
   State<_SignInView> createState() => _SignInViewState();
@@ -38,7 +46,7 @@ class _SignInViewState extends State<_SignInView> {
   @override
   void initState() {
     super.initState();
-    _emailController = TextEditingController();
+    _emailController = TextEditingController(text: widget.lockedEmail);
     _passwordController = TextEditingController();
     _formKey = GlobalKey<FormState>();
   }
@@ -89,6 +97,7 @@ class _SignInViewState extends State<_SignInView> {
                     TextFormField(
                       key: SignInPage.emailFieldKey,
                       controller: _emailController,
+                      readOnly: widget.lockedEmail != null,
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
                       textInputAction: TextInputAction.next,
@@ -118,11 +127,13 @@ class _SignInViewState extends State<_SignInView> {
                             )
                           : const Text('Continue'),
                     ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: () => _navigateToSignUp(context),
-                      child: const Text("Don't have an account? Sign up"),
-                    ),
+                    if (widget.lockedEmail == null) ...<Widget>[
+                      const SizedBox(height: 16),
+                      TextButton(
+                        onPressed: () => _navigateToSignUp(context),
+                        child: const Text("Don't have an account? Sign up"),
+                      ),
+                    ],
                   ],
                 ),
               ),

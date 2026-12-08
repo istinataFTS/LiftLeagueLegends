@@ -20,6 +20,17 @@ class ProfilePage extends StatelessWidget {
   static const Key sessionBannerKey = ProfilePageKeys.sessionBannerKey;
   static const Key settingsTileKey = ProfilePageKeys.settingsTileKey;
   static const Key accountModeBannerKey = ProfilePageKeys.accountModeBannerKey;
+  static const Key signOutButtonKey = ProfilePageKeys.signOutButtonKey;
+  static const Key signOutConfirmButtonKey =
+      ProfilePageKeys.signOutConfirmButtonKey;
+  static const Key signOutCancelButtonKey =
+      ProfilePageKeys.signOutCancelButtonKey;
+
+  /// Body of the sign-out warning. Sign-out deletes the phone's copy of the
+  /// account's data, so changes the server hasn't received are lost.
+  static String unsyncedChangesWarning(int count) => count == 1
+      ? "1 change hasn't synced and will be lost. Sign out anyway?"
+      : "$count changes haven't synced and will be lost. Sign out anyway?";
 
   @override
   Widget build(BuildContext context) {
@@ -81,13 +92,12 @@ class _ProfileViewState extends State<_ProfileView> {
                 ),
               if (state.session != null)
                 IconButton(
+                  key: ProfilePage.signOutButtonKey,
                   icon: const Icon(Icons.logout),
                   tooltip: 'Sign out',
                   onPressed: state.isLoading
                       ? null
-                      : () async {
-                          await context.read<ProfileCubit>().signOut();
-                        },
+                      : () => _confirmAndSignOut(context),
                 ),
             ],
           ),
@@ -100,6 +110,38 @@ class _ProfileViewState extends State<_ProfileView> {
         );
       },
     );
+  }
+
+  /// Signs out right away when everything has synced. Otherwise asks first,
+  /// because sign-out deletes changes the server hasn't received.
+  Future<void> _confirmAndSignOut(BuildContext context) async {
+    final ProfileCubit cubit = context.read<ProfileCubit>();
+    final int unsyncedChanges = await cubit.countUnsyncedChanges();
+    if (!context.mounted) return;
+
+    if (unsyncedChanges > 0) {
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          content: Text(ProfilePage.unsyncedChangesWarning(unsyncedChanges)),
+          actions: <Widget>[
+            TextButton(
+              key: ProfilePage.signOutCancelButtonKey,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: ProfilePage.signOutConfirmButtonKey,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Sign out'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    await cubit.signOut();
   }
 
   void _showEditProfileSheet(BuildContext context, UserProfile profile) {

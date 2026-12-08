@@ -57,6 +57,40 @@ void main() {
       expect(result.progress.muscleSummary, isEmpty);
     });
 
+    test(
+      'reload with a figure on screen keeps drawing it instead of a spinner',
+      () {
+        const MuscleVisualData chest = MuscleVisualData(
+          muscleGroup: 'chest',
+          totalStimulus: 18,
+          threshold: 20,
+          visualIntensity: 0.6,
+          bucket: MuscleVisualBucket.heavy,
+          coverageState: MuscleVisualCoverageState.partial,
+          aggregationMode: MuscleVisualAggregationMode.rollingWeeklyLoad,
+          visibleSurfaces: <MuscleVisualSurface>{MuscleVisualSurface.front},
+          overflowAmount: 0,
+          hasTrained: true,
+        );
+
+        final HomePageViewData result = HomeViewDataMapper.map(
+          homeData: buildHomeData(),
+          muscleVisualState: const MuscleVisualLoading(
+            TimePeriod.month,
+            previousMuscleData: <String, MuscleVisualData>{'chest': chest},
+          ),
+          settings: settings,
+          userName: 'Tester',
+        );
+
+        expect(result.progress.isLoading, isFalse);
+        expect(result.progress.errorMessage, isNull);
+        expect(result.progress.selectorEnabled, isFalse);
+        expect(result.progress.bodyVisual.hasHighlights, isTrue);
+        expect(result.progress.muscleSummary, hasLength(1));
+      },
+    );
+
     test('error state carries message and is not loading', () {
       final HomeDashboardData homeData = buildHomeData();
 

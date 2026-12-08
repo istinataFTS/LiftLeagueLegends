@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/constants/app_strings.dart';
@@ -27,6 +29,8 @@ class MockGetMuscleVisualData extends Mock implements GetMuscleVisualData {}
 
 class MockGetExercisePersonalRecord extends Mock
     implements GetExercisePersonalRecord {}
+
+WorkoutSet? _lastWeekSet;
 
 void main() {
   setUpAll(() {
@@ -157,7 +161,41 @@ void main() {
     );
 
     blocTest<WorkoutBloc, WorkoutState>(
-      'emits loading then loaded when add workout set succeeds',
+      'a set dated before this week is saved but not flashed into the weekly list',
+      build: () {
+        final DateTime now = DateTime.now();
+        final WorkoutSet lastWeekSet = workoutSet.copyWith(
+          id: 'last-week-set',
+          date: DateTime(now.year, now.month, now.day - now.weekday - 2),
+        );
+        when(
+          () => mockAddWorkoutSet(lastWeekSet),
+        ).thenAnswer((_) async => const Right(null));
+        when(
+          () => mockCalculateMuscleStimulus.calculateForSet(
+            exerciseId: lastWeekSet.exerciseId,
+            sets: 1,
+            intensity: lastWeekSet.intensity,
+          ),
+        ).thenAnswer((_) async => const Right({'chest': 5.0}));
+        when(
+          () => mockGetWeeklySets(),
+        ).thenAnswer((_) async => Right(weeklySets));
+        _lastWeekSet = lastWeekSet;
+        return bloc;
+      },
+      act: (bloc) => bloc.add(AddWorkoutSetEvent(_lastWeekSet!)),
+      expect: () => [
+        WorkoutLoaded(const <WorkoutSet>[]),
+        WorkoutLoaded(weeklySets),
+      ],
+      verify: (_) {
+        verify(() => mockAddWorkoutSet(_lastWeekSet!)).called(1);
+      },
+    );
+
+    blocTest<WorkoutBloc, WorkoutState>(
+      'add shows the set at once, then the reloaded week — never WorkoutLoading',
       build: () {
         when(
           () => mockAddWorkoutSet(workoutSet),
@@ -179,7 +217,10 @@ void main() {
         return bloc;
       },
       act: (bloc) => bloc.add(AddWorkoutSetEvent(workoutSet)),
-      expect: () => [isA<WorkoutLoading>(), WorkoutLoaded(weeklySets)],
+      expect: () => [
+        WorkoutLoaded([workoutSet]),
+        WorkoutLoaded(weeklySets),
+      ],
       verify: (_) async {
         expect(bloc.cachedWeeklySets, weeklySets);
 
@@ -193,7 +234,7 @@ void main() {
     );
 
     blocTest<WorkoutBloc, WorkoutState>(
-      'emits error when add workout set fails',
+      'a failed add surfaces the error, then takes the set back out',
       build: () {
         when(() => mockAddWorkoutSet(workoutSet)).thenAnswer(
           (_) async => const Left(DatabaseFailure('Failed to save set')),
@@ -202,8 +243,9 @@ void main() {
       },
       act: (bloc) => bloc.add(AddWorkoutSetEvent(workoutSet)),
       expect: () => [
-        isA<WorkoutLoading>(),
+        WorkoutLoaded([workoutSet]),
         const WorkoutError('Failed to save set'),
+        WorkoutLoaded(const <WorkoutSet>[]),
       ],
       verify: (_) {
         verifyNever(() => mockGetWeeklySets());
@@ -211,7 +253,7 @@ void main() {
     );
 
     test(
-      'emits WorkoutMutationFailedEffect alongside WorkoutError on failure',
+      'emits WorkoutMutationFailedEffect on failure and ends on the reverted list',
       () async {
         when(() => mockAddWorkoutSet(workoutSet)).thenAnswer(
           (_) async => const Left(DatabaseFailure('db write failed')),
@@ -226,7 +268,7 @@ void main() {
           (effect as WorkoutMutationFailedEffect).message,
           'db write failed',
         );
-        expect(bloc.state, const WorkoutError('db write failed'));
+        expect(bloc.state, const WorkoutLoaded(<WorkoutSet>[]));
       },
     );
 
@@ -363,6 +405,102 @@ void main() {
       final state = bloc.state;
       expect(state, isA<WorkoutLoaded>());
       expect((state as WorkoutLoaded).selectedInsight, isNull);
+    });
+
+    group('optimistic add with an exercise selected', () {
+      final WorkoutSet heavierSet = WorkoutSet(
+        id: 'set-3',
+        exerciseId: 'exercise-1',
+        reps: 3,
+        weight: 110,
+        intensity: 3,
+        date: todayMidnight,
+        createdAt: todayMidnight,
+      );
+
+      Future<void> loadWeekAndSelectBench() async {
+        when(() => mockGetExercisePersonalRecord('exercise-1')).thenAnswer(
+          (_) async => Right<Failure, WorkoutSet?>(personalRecordSet),
+        );
+        when(() => mockGetMuscleVisualData(TimePeriod.week)).thenAnswer(
+          (_) async => Right<Failure, Map<String, MuscleVisualData>>(
+            <String, MuscleVisualData>{
+              'chest': visual(muscle: 'chest', intensity: 0.55),
+            },
+          ),
+        );
+        when(
+          () => mockGetWeeklySets(),
+        ).thenAnswer((_) async => Right(weeklySets));
+
+        bloc.add(const LoadWeeklySetsEvent());
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(SelectExerciseForInsightEvent(exercise));
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      test(
+        'shows the set, the new count and the new PR before the write lands',
+        () async {
+          await loadWeekAndSelectBench();
+          final Completer<Either<Failure, void>> write =
+              Completer<Either<Failure, void>>();
+          when(
+            () => mockAddWorkoutSet(heavierSet),
+          ).thenAnswer((_) => write.future);
+
+          bloc.add(AddWorkoutSetEvent(heavierSet));
+          await Future<void>.delayed(Duration.zero);
+
+          final WorkoutLoaded shown = bloc.state as WorkoutLoaded;
+          expect(shown.weeklySets, <WorkoutSet>[heavierSet, ...weeklySets]);
+          final ExerciseInsight insight = shown.selectedInsight!;
+          expect(insight.personalRecord, heavierSet);
+          expect(insight.setsToday, 3);
+          expect(insight.volumeTodayKg, 80 * 10 + 80 * 8 + 110 * 3);
+          expect(insight.muscles, hasLength(1));
+
+          // Finish the write so the handler completes before tear-down.
+          write.complete(const Left(DatabaseFailure('test finished')));
+          await Future<void>.delayed(Duration.zero);
+        },
+      );
+
+      test('a lighter set keeps the existing PR', () async {
+        await loadWeekAndSelectBench();
+        final Completer<Either<Failure, void>> write =
+            Completer<Either<Failure, void>>();
+        when(
+          () => mockAddWorkoutSet(workoutSet),
+        ).thenAnswer((_) => write.future);
+
+        bloc.add(AddWorkoutSetEvent(workoutSet));
+        await Future<void>.delayed(Duration.zero);
+
+        final WorkoutLoaded shown = bloc.state as WorkoutLoaded;
+        expect(shown.selectedInsight!.personalRecord, personalRecordSet);
+
+        write.complete(const Left(DatabaseFailure('test finished')));
+        await Future<void>.delayed(Duration.zero);
+      });
+
+      test('a failed add restores the previous PR and count', () async {
+        await loadWeekAndSelectBench();
+        when(
+          () => mockAddWorkoutSet(heavierSet),
+        ).thenAnswer((_) async => const Left(DatabaseFailure('disk full')));
+
+        bloc.add(AddWorkoutSetEvent(heavierSet));
+        await Future<void>.delayed(Duration.zero);
+
+        final WorkoutLoaded shown = bloc.state as WorkoutLoaded;
+        expect(shown.weeklySets, weeklySets);
+        final ExerciseInsight insight = shown.selectedInsight!;
+        expect(insight.personalRecord, personalRecordSet);
+        expect(insight.setsToday, 2);
+        expect(insight.volumeTodayKg, 80 * 10 + 80 * 8);
+        expect(insight.muscles, hasLength(1));
+      });
     });
   });
 }

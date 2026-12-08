@@ -89,8 +89,17 @@ class AppConstants {
   static const String iconsPath = 'assets/images/icons/';
   static const String dataPath = 'assets/data/';
 
-  // ==================== NETWORK (for future use) ====================
-  static const Duration networkTimeout = Duration(seconds: 30);
+  // ==================== NETWORK ====================
+  /// Upper bound for one server request made through
+  /// `RemoteDatasourceGuard.run`. A request that takes longer fails as a
+  /// network error, so callers fall back to the phone's data instead of
+  /// waiting forever on Wi-Fi without internet.
+  static const Duration remoteRequestTimeout = Duration(seconds: 10);
+
+  /// Upper bound for a sync pull (`fetchSince`). First sign-in and the
+  /// initial migration download a whole table in one request, which can
+  /// legitimately take longer than [remoteRequestTimeout].
+  static const Duration remoteBulkRequestTimeout = Duration(seconds: 60);
   static const int maxRetryAttempts = 3;
   static const Duration retryDelay = Duration(seconds: 2);
 }

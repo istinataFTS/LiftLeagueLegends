@@ -16,4 +16,13 @@ class ProfilePageKeys {
   static const Key accountModeBannerKey = ValueKey<String>(
     'profile_account_mode_banner',
   );
+  static const Key signOutButtonKey = ValueKey<String>(
+    'profile_sign_out_button',
+  );
+  static const Key signOutConfirmButtonKey = ValueKey<String>(
+    'profile_sign_out_confirm_button',
+  );
+  static const Key signOutCancelButtonKey = ValueKey<String>(
+    'profile_sign_out_cancel_button',
+  );
 }

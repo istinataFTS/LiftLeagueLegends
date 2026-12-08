@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/errors/sync_exceptions.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../domain/entities/app_user.dart';
 import 'auth_remote_datasource.dart';
 import 'remote_datasource_guard.dart';
@@ -11,8 +12,45 @@ class SupabaseAuthRemoteDataSource implements AuthRemoteDataSource {
 
   const SupabaseAuthRemoteDataSource({required this.clientProvider});
 
+  /// gotrue events that change who is signed in or whether the server login
+  /// is still valid. `initialSession` is left out: it repeats what the app
+  /// already read at start-up.
+  static const Set<AuthChangeEvent> sessionChangeEvents = <AuthChangeEvent>{
+    AuthChangeEvent.signedIn,
+    AuthChangeEvent.signedOut,
+    AuthChangeEvent.tokenRefreshed,
+    AuthChangeEvent.userUpdated,
+  };
+
   @override
   bool get isConfigured => clientProvider.isConfigured;
+
+  @override
+  Stream<void> get onAuthStateChanged {
+    if (!isConfigured) {
+      return const Stream<void>.empty();
+    }
+
+    final Stream<AuthState> authStates;
+    try {
+      authStates = clientProvider.client.auth.onAuthStateChange;
+    } catch (error, stackTrace) {
+      // Supabase.initialize never ran (web, or a failed start-up). The
+      // session repository subscribes to this in its constructor, so a
+      // throw here would break DI. With no client there are no events.
+      AppLogger.warning(
+        'Auth state changes unavailable: Supabase is not initialised',
+        category: 'auth',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const Stream<void>.empty();
+    }
+
+    return authStates
+        .where((AuthState state) => sessionChangeEvents.contains(state.event))
+        .map<void>((_) {});
+  }
 
   @override
   Future<AppUser?> getCurrentUser() async {

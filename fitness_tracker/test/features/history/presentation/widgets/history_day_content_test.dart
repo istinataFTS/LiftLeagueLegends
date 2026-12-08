@@ -156,6 +156,27 @@ void main() {
       .map((RotationTransition r) => r.turns.value)
       .toList();
 
+  group('HistoryDayContent — exercise names', () {
+    testWidgets('names stay resolved while the Library reloads', (
+      WidgetTester tester,
+    ) async {
+      final ExerciseLoading reloading = ExerciseLoading(
+        exercises: <Exercise>[cableCrossover, barbellRow],
+      );
+      when(() => exerciseBloc.state).thenReturn(reloading);
+      whenListen(
+        exerciseBloc,
+        const Stream<ExerciseState>.empty(),
+        initialState: reloading,
+      );
+
+      await pumpAtPhoneWidth(tester, buildSubject(workoutSets: sets));
+
+      expect(find.text('Cable Crossover'), findsOneWidget);
+      expect(find.text('Unknown exercise'), findsNothing);
+    });
+  });
+
   group('HistoryDayContent — chrome', () {
     testWidgets('there is no line naming the selected day', (
       WidgetTester tester,

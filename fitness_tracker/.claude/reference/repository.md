@@ -3,7 +3,7 @@
 - **Pattern:** Repository implementation
 - **Canonical file:** `lib/data/repositories/workout_set_repository_impl.dart`
 - **Locked by:** commit `810bcbe` — offline-resilience fix that introduced `_tryRemoteFetch` and hardened all four `DataSourcePreference` paths
-- **Last verified:** 2026-05-30
+- **Last verified:** 2026-12-02
 - **Related references:** [[datasource]], [[use_case]], [[injection_module]]
 - **Companion playbook:** _(to be added by Adoption 05: `.claude/skills/add-feature.md`)_
 - **Embodied conventions:**
@@ -47,6 +47,8 @@ The inclusion of `_tryRemoteFetch` as a `static` helper that catches specific re
 - `remoteThenLocal` — fetch both, merge with `LocalRemoteMerge.chooseWinner`, persist the winner.
 
 The `remoteDataSource.isConfigured` guard must appear before every remote call. Calling an unconfigured remote datasource does not crash (the noop impl returns empty results) but is wasteful and hides misconfiguration bugs.
+
+**Screen reads are `localOnly`.** Since the offline-first startup work (2026-12), `AuthenticatedDataSourcePreferenceResolver.resolveReadPreference()` always returns `DataSourcePreference.localOnly`, so every use case that asks it reads SQLite only. The `remoteThenLocal`, `localThenRemote` and `remoteOnly` branches stay for explicit callers; do not route a screen read through them. Remote data reaches the screen through sync and `SyncCompletionListener`.
 
 ### Write path delegation to `SyncCoordinator` (lines 143–176)
 

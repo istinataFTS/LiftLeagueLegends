@@ -34,6 +34,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          # Pinned deliberately. The runner's default JDK moved to 25 (image
+          # ubuntu-26.04) after main last passed on 2026-08-27, and Gradle 8.12
+          # cannot run on it: `flutter build apk` failed with only
+          # "What went wrong: 25.0.5.1". AGP 8.9 needs 17 or newer; 17 is the
+          # long-term-support release Flutter's Android tooling targets.
+          # Upgrade deliberately, together with the Gradle wrapper and AGP.
+          distribution: temurin
+          java-version: '17'
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:

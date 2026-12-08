@@ -105,12 +105,11 @@ class _WorkoutHistorySection extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<ExerciseBloc, ExerciseState>(
       builder: (BuildContext context, ExerciseState exerciseState) {
-        final Map<String, Exercise> exerciseMap =
-            exerciseState is ExercisesLoaded
-            ? <String, Exercise>{
-                for (final Exercise e in exerciseState.exercises) e.id: e,
-              }
-            : const <String, Exercise>{};
+        // Every ExerciseState carries the last loaded list, so names stay
+        // resolved while the Library reloads or saves an exercise.
+        final Map<String, Exercise> exerciseMap = <String, Exercise>{
+          for (final Exercise e in exerciseState.exercises) e.id: e,
+        };
 
         final HistoryWorkoutSummary summary =
             HistoryWorkoutSummaryBuilder.build(

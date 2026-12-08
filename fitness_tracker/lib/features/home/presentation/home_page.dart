@@ -3,11 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../core/session/session_display_name.dart';
+import '../../../core/session/session_sync_service.dart';
 import '../../../core/themes/lift_theme.dart';
 import '../../../domain/entities/app_session.dart';
 import '../../../domain/entities/app_settings.dart';
 // convention-checker:allow=cross-feature-presentation-import reason=home observes ProfileCubit (app-level singleton) for username display; data-observation pattern, not navigation
 import '../../../features/profile/application/profile_cubit.dart';
+import '../../../injection/injection_container.dart' as di;
 import '../application/home_bloc.dart';
 import '../application/muscle_visual_bloc.dart';
 import 'home_page_keys.dart';
@@ -33,7 +35,10 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The bottom is left to the content, which runs under the shell's
+      // floating bottom bar and keeps clear of it itself.
       body: SafeArea(
+        bottom: false,
         child: BlocBuilder<HomeBloc, HomeState>(
           builder: (BuildContext context, HomeState homeState) {
             if (homeState is HomeLoading || homeState is HomeInitial) {
@@ -46,11 +51,17 @@ class HomePage extends StatelessWidget {
             }
 
             if (homeState is HomeError) {
-              return _HomeErrorState(
-                message: homeState.message,
-                onRetry: () {
-                  context.read<HomeBloc>().add(const LoadHomeDataEvent());
-                },
+              // It can't scroll, so it keeps clear of the bar here.
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                ),
+                child: _HomeErrorState(
+                  message: homeState.message,
+                  onRetry: () {
+                    context.read<HomeBloc>().add(const LoadHomeDataEvent());
+                  },
+                ),
               );
             }
 
@@ -78,6 +89,11 @@ class HomePage extends StatelessWidget {
                 return HomeContent(
                   viewData: viewData,
                   onRefresh: () async {
+                    // Screens read only the phone's copy, so pull-to-refresh
+                    // runs a real sync first. A skipped or failed sync still
+                    // reloads what is on the phone.
+                    await di.sl<SessionSyncService>().runManualRefresh();
+                    if (!context.mounted) return;
                     context.read<HomeBloc>().add(const RefreshHomeDataEvent());
                     context.read<MuscleVisualBloc>().add(
                       const RefreshVisualsEvent(),

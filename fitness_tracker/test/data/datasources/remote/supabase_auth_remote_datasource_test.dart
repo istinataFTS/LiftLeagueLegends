@@ -2,6 +2,7 @@ import 'package:fitness_tracker/data/datasources/remote/noop_auth_remote_datasou
 import 'package:fitness_tracker/data/datasources/remote/supabase_auth_remote_datasource.dart';
 import 'package:fitness_tracker/data/datasources/remote/supabase_client_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent;
 
 void main() {
   group('SupabaseAuthRemoteDataSource', () {
@@ -35,6 +36,40 @@ void main() {
       const provider = SupabaseClientProvider(isConfigured: false);
 
       expect(() => provider.client, throwsStateError);
+    });
+
+    test('onAuthStateChanged is empty when not configured', () async {
+      const dataSource = SupabaseAuthRemoteDataSource(
+        clientProvider: SupabaseClientProvider(isConfigured: false),
+      );
+
+      expect(await dataSource.onAuthStateChanged.isEmpty, isTrue);
+    });
+
+    test(
+      'onAuthStateChanged is empty when Supabase was never initialised',
+      () async {
+        // Configured, but Supabase.initialize never ran (e.g. web, or a
+        // failed start-up): reading the client throws, and the getter must
+        // not crash the repository that subscribes in its constructor.
+        const dataSource = SupabaseAuthRemoteDataSource(
+          clientProvider: SupabaseClientProvider(isConfigured: true),
+        );
+
+        expect(await dataSource.onAuthStateChanged.isEmpty, isTrue);
+      },
+    );
+
+    test('forwards only the events that change the server login', () {
+      expect(
+        SupabaseAuthRemoteDataSource.sessionChangeEvents,
+        <AuthChangeEvent>{
+          AuthChangeEvent.signedIn,
+          AuthChangeEvent.signedOut,
+          AuthChangeEvent.tokenRefreshed,
+          AuthChangeEvent.userUpdated,
+        },
+      );
     });
   });
 
@@ -90,6 +125,10 @@ void main() {
 
     test('signOut is a silent no-op', () async {
       await expectLater(dataSource.signOut(), completes);
+    });
+
+    test('onAuthStateChanged is empty', () async {
+      expect(await dataSource.onAuthStateChanged.isEmpty, isTrue);
     });
   });
 }

@@ -30,7 +30,9 @@ class AppDataArchitecture {
   /// "guest" alternative path at runtime.
   static const bool authenticatedModeUsesUserScopedData = true;
 
-  /// Once authenticated, remote data becomes authoritative.
+  /// Once authenticated, remote data becomes authoritative: it wins sync
+  /// conflicts. It does not decide where screens read from — they always
+  /// read the local store (`AuthenticatedDataSourcePreferenceResolver`).
   static const bool authenticatedRemoteIsSourceOfTruth = true;
 
   /// Local storage still matters, but not as the final authority for

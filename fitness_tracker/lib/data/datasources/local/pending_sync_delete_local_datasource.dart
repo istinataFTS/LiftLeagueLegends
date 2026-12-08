@@ -17,4 +17,9 @@ abstract class PendingSyncDeleteLocalDataSource {
   Future<void> remove(String operationId);
 
   Future<void> clearAll();
+
+  /// Number of queued server deletes. The queue has no owner column; it
+  /// only ever holds the signed-in user's entries, because sign-out clears
+  /// it.
+  Future<int> countAll();
 }

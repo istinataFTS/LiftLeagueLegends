@@ -11,6 +11,7 @@ import 'package:fitness_tracker/domain/repositories/app_session_repository.dart'
 import 'package:fitness_tracker/domain/repositories/user_profile_repository.dart';
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
 import 'package:fitness_tracker/features/profile/presentation/profile_page.dart';
+import 'package:fitness_tracker/features/profile/presentation/profile_page_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,15 @@ void main() {
     when(
       () => userProfileRepository.getProfile(any()),
     ).thenAnswer((_) async => const Left(CacheFailure('no profile')));
+
+    // ProfileCubit subscribes to session changes in its constructor and
+    // reads the phone's profile copy before the server's.
+    when(
+      () => repository.watchSessionChanges(),
+    ).thenAnswer((_) => const Stream<void>.empty());
+    when(
+      () => userProfileRepository.getCachedProfile(any()),
+    ).thenAnswer((_) async => const Right(null));
   });
 
   tearDown(() async {
@@ -67,7 +77,7 @@ void main() {
 
   // ProfilePage reads ProfileCubit from its ancestor. Each test pumps a
   // fresh BlocProvider so the cubit starts from ProfileState.initial().
-  Widget buildSubject() {
+  Widget buildSubject({double barRoom = 0}) {
     return BlocProvider<ProfileCubit>(
       create: (_) => ProfileCubit(
         repository: repository,
@@ -75,7 +85,15 @@ void main() {
         authSessionService: authSessionService,
         userProfileRepository: userProfileRepository,
       ),
-      child: const MaterialApp(home: ProfilePage()),
+      child: MaterialApp(
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(padding: EdgeInsets.only(bottom: barRoom)),
+          child: child!,
+        ),
+        home: const ProfilePage(),
+      ),
     );
   }
 
@@ -161,6 +179,29 @@ void main() {
       expect(find.text('marin@test.com'), findsOneWidget);
     },
   );
+
+  // The shell's bottom bar floats over the page, and the Scaffold hands its
+  // height down as bottom padding.
+  testWidgets('the list leaves the bottom bar its room at the end', (
+    WidgetTester tester,
+  ) async {
+    const double barRoom = 100;
+    when(() => repository.getCurrentSession()).thenAnswer(
+      (_) async => const Right(
+        AppSession(
+          user: AppUser(id: 'user-1', email: 'marin@test.com'),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildSubject(barRoom: barRoom));
+    await tester.pumpAndSettle();
+
+    final ListView list = tester.widget<ListView>(
+      find.byKey(ProfilePageKeys.refreshListKey),
+    );
+    expect(list.padding, const EdgeInsets.fromLTRB(20, 20, 20, 20 + barRoom));
+  });
 
   testWidgets('authenticated session without email uses fallback subtitle', (
     WidgetTester tester,
@@ -258,6 +299,96 @@ void main() {
     expect(
       find.text('manual refresh failed: session is not authenticated'),
       findsOneWidget,
+    );
+  });
+
+  group('sign-out confirmation', () {
+    setUp(() {
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async => const Right(
+          AppSession(
+            user: AppUser(id: 'user-1', email: 'marin@test.com'),
+          ),
+        ),
+      );
+      when(() => authSessionService.signOut()).thenAnswer(
+        (_) async => const SessionSyncActionResult(
+          status: SessionSyncActionStatus.completed,
+          message: 'sign-out completed successfully',
+        ),
+      );
+    });
+
+    testWidgets('signs out directly when every change has synced', (
+      WidgetTester tester,
+    ) async {
+      when(
+        () => sessionSyncService.countUnsyncedChanges(),
+      ).thenAnswer((_) async => 0);
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      verify(() => authSessionService.signOut()).called(1);
+    });
+
+    testWidgets(
+      'asks first when changes have not synced; Cancel keeps the user signed in',
+      (WidgetTester tester) async {
+        when(
+          () => sessionSyncService.countUnsyncedChanges(),
+        ).thenAnswer((_) async => 3);
+
+        await tester.pumpWidget(buildSubject());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(
+          find.text(
+            "3 changes haven't synced and will be lost. Sign out anyway?",
+          ),
+          findsOneWidget,
+        );
+        verifyNever(() => authSessionService.signOut());
+
+        await tester.tap(find.byKey(ProfilePage.signOutCancelButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        verifyNever(() => authSessionService.signOut());
+      },
+    );
+
+    testWidgets(
+      'signs out after the user confirms; one change reads singular',
+      (WidgetTester tester) async {
+        when(
+          () => sessionSyncService.countUnsyncedChanges(),
+        ).thenAnswer((_) async => 1);
+
+        await tester.pumpWidget(buildSubject());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ProfilePage.signOutButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            "1 change hasn't synced and will be lost. Sign out anyway?",
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(ProfilePage.signOutConfirmButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AlertDialog), findsNothing);
+        verify(() => authSessionService.signOut()).called(1);
+      },
     );
   });
 }

@@ -2,6 +2,7 @@ import 'package:fitness_tracker/core/constants/database_tables.dart';
 import 'package:fitness_tracker/core/enums/sync_status.dart';
 import 'package:fitness_tracker/core/errors/exceptions.dart';
 import 'package:fitness_tracker/core/session/current_user_id_resolver.dart';
+import 'package:fitness_tracker/core/utils/calendar_day.dart';
 import 'package:fitness_tracker/data/datasources/local/database_helper.dart';
 import 'package:fitness_tracker/data/datasources/local/workout_set_local_datasource_impl.dart';
 import 'package:fitness_tracker/domain/entities/entity_sync_metadata.dart';
@@ -191,6 +192,21 @@ void main() {
       );
 
       expect(sets.map((s) => s.id).toList(), contains('now-set'));
+    });
+
+    test('an end bound at CalendarDay.endOfDay includes a set in the last '
+        'millisecond of that day', () async {
+      final DateTime lastMoment = DateTime(2026, 3, 31, 23, 59, 59, 999, 500);
+      await dataSource.addSet(
+        buildSet(id: 'last-moment', exerciseId: 'bench', date: lastMoment),
+      );
+
+      final sets = await dataSource.getSetsByDateRange(
+        DateTime(2026, 3, 1),
+        CalendarDay.endOfDay(DateTime(2026, 3, 31)),
+      );
+
+      expect(sets.map((s) => s.id).toList(), contains('last-moment'));
     });
   });
 
@@ -757,6 +773,29 @@ void main() {
       );
 
       expect(sets.length, 8);
+    });
+  });
+
+  group('WorkoutSetLocalDataSourceImpl updatedAt round trip', () {
+    // BaseEntitySyncCoordinator compares the stored updatedAt with the
+    // in-memory one to decide whether a row changed during its upload, so
+    // the value must survive SQLite to the microsecond.
+    test('getSetById returns the exact updatedAt that addSet stored', () async {
+      final DateTime updatedAt = DateTime(2026, 12, 2, 9, 30, 15, 123, 456);
+
+      await dataSource.addSet(
+        buildSet(
+          id: 'set-1',
+          exerciseId: 'bench',
+          date: baseDate,
+          updatedAt: updatedAt,
+        ),
+      );
+
+      final WorkoutSet? stored = await dataSource.getSetById('set-1');
+
+      expect(stored, isNotNull);
+      expect(stored!.updatedAt.isAtSameMomentAs(updatedAt), isTrue);
     });
   });
 }

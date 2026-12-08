@@ -6,8 +6,7 @@ import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
 import 'package:fitness_tracker/features/history/history.dart';
-import 'package:fitness_tracker/features/home/application/home_bloc.dart';
-import 'package:fitness_tracker/features/home/application/muscle_visual_bloc.dart';
+import 'package:fitness_tracker/features/home/home.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/features/library/application/meal_bloc.dart';
 import 'package:fitness_tracker/features/log/log.dart';
@@ -289,46 +288,77 @@ void main() {
     verify(() => mealBloc.add(LoadMealsEvent())).called(1);
   });
 
-  /// Dispatches a scroll notification as if it came from the active page.
-  void dispatchScroll(
+  FixedScrollMetrics metricsFor({
+    double pixels = 200,
+    double maxScrollExtent = 400,
+    Axis axis = Axis.vertical,
+  }) => FixedScrollMetrics(
+    minScrollExtent: 0,
+    maxScrollExtent: maxScrollExtent,
+    pixels: pixels,
+    viewportDimension: 600,
+    axisDirection: axis == Axis.vertical
+        ? AxisDirection.down
+        : AxisDirection.right,
+    devicePixelRatio: 1,
+  );
+
+  /// The user drags the active page by [delta] (positive is down the page),
+  /// as a scrollable reports it: the direction first, then the movement,
+  /// then idle once the finger lifts.
+  void userScroll(
     WidgetTester tester, {
-    required ScrollDirection direction,
+    required double delta,
+    double pixels = 200,
     double maxScrollExtent = 400,
     Axis axis = Axis.vertical,
   }) {
     final BuildContext context = tester.element(find.byType(PageView));
+    final FixedScrollMetrics metrics = metricsFor(
+      pixels: pixels,
+      maxScrollExtent: maxScrollExtent,
+      axis: axis,
+    );
     UserScrollNotification(
-      metrics: FixedScrollMetrics(
-        minScrollExtent: 0,
-        maxScrollExtent: maxScrollExtent,
-        pixels: 0,
-        viewportDimension: 600,
-        axisDirection: axis == Axis.vertical
-            ? AxisDirection.down
-            : AxisDirection.right,
-        devicePixelRatio: 1,
-      ),
+      metrics: metrics,
       context: context,
-      direction: direction,
+      direction: delta > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
+    ).dispatch(context);
+    ScrollUpdateNotification(
+      metrics: metrics,
+      context: context,
+      scrollDelta: delta,
+    ).dispatch(context);
+    UserScrollNotification(
+      metrics: metrics,
+      context: context,
+      direction: ScrollDirection.idle,
     ).dispatch(context);
   }
 
-  /// Anchored on the bar rather than on `SizeTransition` alone: any page
-  /// subtree that grows one of its own would otherwise make the bare finder
-  /// ambiguous and break every bar test at once.
-  ///
-  /// The transition sits *under* `LiftBottomNav`'s `SafeArea`, not around the
-  /// whole bar, so that a hidden bar hands the page its own 58dp and never
-  /// the system navigation inset — see `LiftBottomNav.visibility`. That is
-  /// why this reads a descendant.
-  double barHeight(WidgetTester tester) => tester
-      .getSize(
-        find.descendant(
-          of: find.byType(LiftBottomNav),
-          matching: find.byType(SizeTransition),
-        ),
-      )
-      .height;
+  /// How much of the bar's row is in its slot: 1 shown, 0 slid out of view.
+  double barShown(WidgetTester tester) {
+    final SlideTransition slide = tester.widget<SlideTransition>(
+      find.descendant(
+        of: find.byType(LiftBottomNav),
+        matching: find.byType(SlideTransition),
+      ),
+    );
+    return 1 - slide.position.value.dy;
+  }
+
+  /// The page comes to rest — after the finger lifts, or a fling lands.
+  void scrollEnd(
+    WidgetTester tester, {
+    double pixels = 200,
+    double maxScrollExtent = 400,
+  }) {
+    final BuildContext context = tester.element(find.byType(PageView));
+    ScrollEndNotification(
+      metrics: metricsFor(pixels: pixels, maxScrollExtent: maxScrollExtent),
+      context: context,
+    ).dispatch(context);
+  }
 
   /// `pumpAndSettle` never returns here — HomePage holds an indeterminate
   /// `CircularProgressIndicator` in this file's fixture state — so the bar's
@@ -336,6 +366,35 @@ void main() {
   Future<void> settleBar(WidgetTester tester) async {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// A drag as a real scrollable reports it: one update per frame, each
+  /// moving the page by [step], from [from] for [frames] frames. Single
+  /// updates hid a bug where the bar was asked to move again on every frame
+  /// and, restarting each time, never got anywhere.
+  Future<void> dragFrames(
+    WidgetTester tester, {
+    required double from,
+    required double step,
+    int frames = 30,
+    double maxScrollExtent = 2000,
+  }) async {
+    final BuildContext context = tester.element(find.byType(PageView));
+    UserScrollNotification(
+      metrics: metricsFor(pixels: from, maxScrollExtent: maxScrollExtent),
+      context: context,
+      direction: step > 0 ? ScrollDirection.reverse : ScrollDirection.forward,
+    ).dispatch(context);
+    double pixels = from;
+    for (int i = 0; i < frames; i++) {
+      pixels = (pixels + step).clamp(0, maxScrollExtent);
+      ScrollUpdateNotification(
+        metrics: metricsFor(pixels: pixels, maxScrollExtent: maxScrollExtent),
+        context: context,
+        scrollDelta: step,
+      ).dispatch(context);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
   }
 
   testWidgets('a tap across several pages does not enter the ones between', (
@@ -360,16 +419,67 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-    expect(shown, greaterThan(0));
-
-    dispatchScroll(tester, direction: ScrollDirection.reverse);
+    userScroll(tester, delta: 40);
     await settleBar(tester);
-    expect(barHeight(tester), 0);
+    expect(barShown(tester), 0);
 
-    dispatchScroll(tester, direction: ScrollDirection.forward);
+    userScroll(tester, delta: -40);
     await settleBar(tester);
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
+  });
+
+  // The bar used to flip on every change of direction, so a finger that
+  // wavered while reading flicked it in and out.
+  testWidgets('a small wobble of the finger does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 10);
+    userScroll(tester, delta: -8);
+    userScroll(tester, delta: 12);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  // The page used to grow and shrink with the bar: a layout of the whole page
+  // on every frame of the animation, and near the end of a page the content
+  // was pulled back under the finger. The bar floats over the page instead,
+  // and the page runs under it.
+  testWidgets('the page keeps its size while the bar hides', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final Size screen = tester.getSize(find.byType(BottomNavigation));
+    expect(tester.getSize(find.byType(PageView)), screen);
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(barShown(tester), inExclusiveRange(0, 1));
+    expect(tester.getSize(find.byType(PageView)), screen);
+
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+    expect(tester.getSize(find.byType(PageView)), screen);
+  });
+
+  testWidgets('the pages are told how much room the bar takes', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final double bar = tester.getSize(find.byType(LiftBottomNav)).height;
+    expect(bar, LiftBottomNav.rowHeight);
+    expect(
+      MediaQuery.paddingOf(tester.element(find.byType(HomePage))).bottom,
+      bar,
+    );
   });
 
   testWidgets('a page with nothing to scroll cannot hide the bar', (
@@ -378,20 +488,224 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
     // Home is exactly viewport-tall and keeps `AlwaysScrollableScrollPhysics`
     // for pull-to-refresh, so its refresh drag reports a scroll on a page
     // with a zero scroll extent.
-    dispatchScroll(
-      tester,
-      direction: ScrollDirection.reverse,
-      maxScrollExtent: 0,
-    );
+    userScroll(tester, delta: 100, maxScrollExtent: 0);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
   });
+
+  // The last rows sit in the room the page leaves for the bar; a bar that
+  // left there would only come straight back once the page stopped.
+  testWidgets('within a bar\'s height of the end the bar does not start to '
+      'hide', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // At 350 of the default 400, 50 is left below the screen.
+    userScroll(tester, delta: 40, pixels: 350);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('with more than a bar\'s height left the bar hides', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // At 300 of 400, 100 is left: hiding no longer moves the page, so the
+    // old margin of three bar heights is gone.
+    userScroll(tester, delta: 40, pixels: 300);
+    await settleBar(tester);
+
+    expect(barShown(tester), 0);
+  });
+
+  // Seen in the phone's log: past the threshold the bar was asked to hide on
+  // every frame of the drag, each ask restarted its animation, and it sat
+  // part-way out — with the page creeping under it — until the finger
+  // stopped.
+  testWidgets('a long drag down hides the bar while the finger still moves', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // 30 frames of 10 is under half a second, far from the end of the page.
+    await dragFrames(tester, from: 100, step: 10);
+
+    expect(barShown(tester), 0);
+  });
+
+  testWidgets('a page that comes to rest at its end brings the bar back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await dragFrames(tester, from: 100, step: 10);
+    expect(barShown(tester), 0);
+
+    // From 1700 of 2000 into the end: the finger is still down, so the bar
+    // stays out of the way.
+    await dragFrames(tester, from: 1700, step: 10);
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+
+    scrollEnd(tester, pixels: 2000, maxScrollExtent: 2000);
+    await settleBar(tester);
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('a page that comes to rest short of its end leaves the bar '
+      'hidden', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await dragFrames(tester, from: 100, step: 10);
+    scrollEnd(tester, pixels: 400, maxScrollExtent: 2000);
+    await settleBar(tester);
+
+    expect(barShown(tester), 0);
+  });
+
+  // Seen on the phone: a flick reached the end of History while the bar was
+  // still on its way out, the bar turned round half-way, and the slow frame
+  // of the page landing came at the same moment — a stutter.
+  testWidgets('a flick that lands at the end lets the bar finish leaving, '
+      'then brings it back', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final double partWay = barShown(tester);
+    expect(partWay, inExclusiveRange(0, 1));
+
+    scrollEnd(tester, pixels: 400);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(barShown(tester), lessThan(partWay));
+
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+    await settleBar(tester);
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('scrolling down again cancels the bar coming back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    scrollEnd(tester, pixels: 400);
+    userScroll(tester, delta: 40);
+
+    await settleBar(tester);
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+  });
+
+  testWidgets('a long drag up shows the bar while the finger still moves', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await dragFrames(tester, from: 100, step: 10);
+    expect(barShown(tester), 0);
+
+    await dragFrames(tester, from: 1000, step: -10);
+
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('reaching the top of the page brings the bar back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await settleBar(tester);
+
+    userScroll(tester, delta: -5, pixels: 0);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('a scroll the user did not make does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final BuildContext context = tester.element(find.byType(PageView));
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: context,
+      scrollDelta: 200,
+    ).dispatch(context);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  // Collapsing rows, or picking a lighter day, can leave the page with
+  // nothing to scroll the hidden bar back with.
+  testWidgets('a hidden bar returns when the page has nothing left to scroll', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    userScroll(tester, delta: 40);
+    await settleBar(tester);
+    expect(barShown(tester), 0);
+
+    final BuildContext page = tester.element(find.byType(HomePage));
+    ScrollMetricsNotification(
+      metrics: metricsFor(maxScrollExtent: 0),
+      context: page,
+    ).dispatch(page);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets(
+    'a short page beside the active one does not bring the bar back',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      // Let the neighbours build, as they do while a page sits still.
+      await tester.pump(const Duration(seconds: 1));
+
+      userScroll(tester, delta: 40);
+      await settleBar(tester);
+      expect(barShown(tester), 0);
+
+      final BuildContext neighbour = tester.element(
+        find.byType(LogPage, skipOffstage: false),
+      );
+      ScrollMetricsNotification(
+        metrics: metricsFor(maxScrollExtent: 0),
+        context: neighbour,
+      ).dispatch(neighbour);
+      await settleBar(tester);
+
+      expect(barShown(tester), 0);
+    },
+  );
 
   testWidgets('a horizontal swipe does not move the bar', (
     WidgetTester tester,
@@ -399,16 +713,166 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final double shown = barHeight(tester);
-
-    dispatchScroll(
-      tester,
-      direction: ScrollDirection.reverse,
-      axis: Axis.horizontal,
-    );
+    userScroll(tester, delta: 100, axis: Axis.horizontal);
     await settleBar(tester);
 
-    expect(barHeight(tester), shown);
+    expect(barShown(tester), 1);
+  });
+
+  // A second finger tapping LOG while the first still drags History: the
+  // History drag's later updates must not hide the bar over Log.
+  testWidgets('a drag still running on the page left behind does not move '
+      'the bar', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    final BuildContext context = tester.element(find.byType(PageView));
+    UserScrollNotification(
+      metrics: metricsFor(),
+      context: context,
+      direction: ScrollDirection.reverse,
+    ).dispatch(context);
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: context,
+      scrollDelta: 40,
+    ).dispatch(context);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  // Only the page on screen steers the bar: the page left behind can start a
+  // fresh drag in either direction while a second finger is on the new one.
+  testWidgets('scrolling on a page that is not shown does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final BuildContext home = tester.element(
+      find.byType(HomePage, skipOffstage: false),
+    );
+    UserScrollNotification(
+      metrics: metricsFor(),
+      context: home,
+      direction: ScrollDirection.reverse,
+    ).dispatch(home);
+    ScrollUpdateNotification(
+      metrics: metricsFor(),
+      context: home,
+      scrollDelta: 40,
+    ).dispatch(home);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  // Log docks its own action bar on the shell's bar; hiding the shell's bar
+  // would leave that dock stranded above an empty strip.
+  testWidgets('scrolling the Log page does not move the bar', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final BuildContext content = tester.element(find.byType(LogExerciseTab));
+    final FixedScrollMetrics metrics = metricsFor();
+    UserScrollNotification(
+      metrics: metrics,
+      context: content,
+      direction: ScrollDirection.reverse,
+    ).dispatch(content);
+    ScrollUpdateNotification(
+      metrics: metrics,
+      context: content,
+      scrollDelta: 40,
+    ).dispatch(content);
+    await settleBar(tester);
+
+    expect(barShown(tester), 1);
+  });
+
+  testWidgets('the pages either side are built while the page sits still', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
+
+    // Built off screen before the swipe that reveals it, so the swipe
+    // doesn't pay for building it.
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(LogPage, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HistoryPage, skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('moving between pages leaves the pages already built alone', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    // Home → Log → History builds all three.
+    for (int i = 0; i < 2; i++) {
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    T page<T extends Widget>() =>
+        tester.widget<T>(find.byType(T, skipOffstage: false));
+    final HomePage home = page<HomePage>();
+    final HistoryPage history = page<HistoryPage>();
+
+    // History → Log. Handing Home or History a new widget here rebuilds
+    // the whole page on every move, which costs a dropped frame or more.
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex,
+      1,
+    );
+    expect(page<HomePage>(), same(home));
+    expect(page<HistoryPage>(), same(history));
+  });
+
+  // The Log tabs are kept alive, so after midnight they would show yesterday
+  // until a sync; coming back to the tab catches up.
+  testWidgets('coming back to Log asks the nutrition log to catch up to '
+      'today', (WidgetTester tester) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    verifyNever(() => nutritionLogBloc.add(const CatchUpToTodayEvent()));
+
+    await tester.tap(find.text('HOME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    verify(() => nutritionLogBloc.add(const CatchUpToTodayEvent())).called(1);
   });
 
   testWidgets('opening History eagerly loads exercise and meal library data', (
@@ -487,6 +951,42 @@ void main() {
       await tester.pump();
 
       // Healthy state: state-gate skips dispatch on every visit.
+      verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
+    },
+  );
+
+  testWidgets(
+    're-entering Library does NOT re-dispatch when a non-list state carries '
+    'exercises',
+    (WidgetTester tester) async {
+      final exercise = Exercise(
+        id: 'ex-1',
+        name: 'Bench Press',
+        muscleGroups: const <String>['chest'],
+        createdAt: DateTime(2026),
+      );
+      final ExerciseFactorsLoaded factorsLoaded = ExerciseFactorsLoaded(
+        exerciseId: 'ex-1',
+        factors: const <String, double>{'chest': 1.0},
+        exercises: [exercise],
+      );
+      when(() => exerciseBloc.state).thenReturn(factorsLoaded);
+      whenListen<ExerciseState>(
+        exerciseBloc,
+        const Stream<ExerciseState>.empty(),
+        initialState: factorsLoaded,
+      );
+
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+      await tester.tap(find.text('HOME'));
+      await tester.pump();
+      await tester.tap(find.text('LIBRARY'));
+      await tester.pump();
+
       verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
     },
   );

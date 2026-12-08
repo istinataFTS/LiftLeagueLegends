@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/config/app_sync_policy.dart';
 import 'package:fitness_tracker/core/constants/app_metadata_keys.dart';
@@ -20,6 +22,7 @@ void main() {
   late MockAppMetadataLocalDataSource localDataSource;
   late MockAuthRemoteDataSource authRemoteDataSource;
   late AppSessionRepositoryImpl repository;
+  late StreamController<void> authStateController;
 
   const AppUser user = AppUser(
     id: 'user-1',
@@ -32,6 +35,13 @@ void main() {
   setUp(() {
     localDataSource = MockAppMetadataLocalDataSource();
     authRemoteDataSource = MockAuthRemoteDataSource();
+
+    // The repository subscribes to auth changes in its constructor, so the
+    // stream must be stubbed before it is built.
+    authStateController = StreamController<void>.broadcast();
+    when(
+      () => authRemoteDataSource.onAuthStateChanged,
+    ).thenAnswer((_) => authStateController.stream);
 
     repository = AppSessionRepositoryImpl(
       localDataSource: localDataSource,
@@ -53,6 +63,10 @@ void main() {
       () => localDataSource.writeJsonObject(any(), any()),
     ).thenAnswer((_) async {});
     when(() => localDataSource.delete(any())).thenAnswer((_) async {});
+  });
+
+  tearDown(() async {
+    await authStateController.close();
   });
 
   group('AppSessionRepositoryImpl.getCurrentSession', () {
@@ -153,7 +167,7 @@ void main() {
     );
 
     test(
-      'returns SessionLookupFailure when remote is configured but signed out',
+      'returns the phone session flagged needsReauthentication when the server login is gone',
       () async {
         when(() => authRemoteDataSource.isConfigured).thenReturn(true);
         when(
@@ -175,9 +189,44 @@ void main() {
         final Either<Failure, AppSession> result = await repository
             .getCurrentSession();
 
-        // Post guest-removal: a remote-configured app with no remote user
-        // surfaces as a SessionLookupFailure rather than a guest fallback.
-        expect(result.isLeft(), isTrue);
+        // gotrue dropped its session but the phone still has the user:
+        // stay signed in on local data and ask for a re-sign-in.
+        expect(
+          result,
+          Right<Failure, AppSession>(
+            AppSession(
+              user: AppUser(id: user.id, email: user.email),
+              needsReauthentication: true,
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'returns SessionLookupFailure when neither the server nor the phone has a user',
+      () async {
+        when(() => authRemoteDataSource.isConfigured).thenReturn(true);
+        when(
+          () => authRemoteDataSource.getCurrentUser(),
+        ).thenAnswer((_) async => null);
+        when(
+          () => localDataSource.readJsonObject('session.user'),
+        ).thenAnswer((_) async => null);
+        when(
+          () => localDataSource.readBool(any()),
+        ).thenAnswer((_) async => false);
+        when(
+          () => localDataSource.readDateTime(any()),
+        ).thenAnswer((_) async => null);
+
+        final Either<Failure, AppSession> result = await repository
+            .getCurrentSession();
+
+        expect(
+          result.fold((Failure failure) => failure, (_) => null),
+          isA<SessionLookupFailure>(),
+        );
       },
     );
   });
@@ -286,6 +335,9 @@ void main() {
 
         expect(result.isRight(), isTrue);
         verifyNever(() => authRemoteDataSource.signOut());
+        verify(
+          () => localDataSource.delete(AppMetadataKeys.cachedUserProfile),
+        ).called(1);
         verify(() => localDataSource.delete('session.user')).called(1);
         verify(
           () => localDataSource.delete(
@@ -367,6 +419,131 @@ void main() {
             baseDate,
           ),
         ).called(1);
+      },
+    );
+  });
+
+  group('AppSessionRepositoryImpl session cache and session changes', () {
+    final Map<String, dynamic> userJson = <String, dynamic>{
+      'id': user.id,
+      'email': user.email,
+      'displayName': user.displayName,
+    };
+
+    setUp(() {
+      when(() => authRemoteDataSource.isConfigured).thenReturn(true);
+      when(
+        () => authRemoteDataSource.getCurrentUser(),
+      ).thenAnswer((_) async => user);
+      when(
+        () => localDataSource.readJsonObject('session.user'),
+      ).thenAnswer((_) async => userJson);
+      when(
+        () => localDataSource.readBool(any()),
+      ).thenAnswer((_) async => false);
+      when(
+        () => localDataSource.readDateTime(any()),
+      ).thenAnswer((_) async => null);
+    });
+
+    test('serves a repeated lookup from memory', () async {
+      final Either<Failure, AppSession> first = await repository
+          .getCurrentSession();
+      final Either<Failure, AppSession> second = await repository
+          .getCurrentSession();
+
+      expect(first, const Right<Failure, AppSession>(AppSession(user: user)));
+      expect(second, first);
+      verify(() => localDataSource.readJsonObject('session.user')).called(1);
+      verify(() => authRemoteDataSource.getCurrentUser()).called(1);
+    });
+
+    test('does not cache a failed lookup', () async {
+      when(
+        () => authRemoteDataSource.getCurrentUser(),
+      ).thenAnswer((_) async => null);
+      when(
+        () => localDataSource.readJsonObject('session.user'),
+      ).thenAnswer((_) async => null);
+
+      await repository.getCurrentSession();
+      await repository.getCurrentSession();
+
+      verify(() => localDataSource.readJsonObject('session.user')).called(2);
+    });
+
+    test('startAuthenticatedSession clears the cached session', () async {
+      await repository.getCurrentSession();
+      await repository.startAuthenticatedSession(user);
+      await repository.getCurrentSession();
+
+      verify(() => localDataSource.readJsonObject('session.user')).called(2);
+    });
+
+    test('completeInitialCloudMigration clears the cached session', () async {
+      await repository.getCurrentSession();
+      await repository.completeInitialCloudMigration();
+      await repository.getCurrentSession();
+
+      verify(() => localDataSource.readJsonObject('session.user')).called(2);
+    });
+
+    test('recordSuccessfulCloudSync clears the cached session', () async {
+      await repository.getCurrentSession();
+      await repository.recordSuccessfulCloudSync(baseDate);
+      await repository.getCurrentSession();
+
+      verify(() => localDataSource.readJsonObject('session.user')).called(2);
+    });
+
+    test('clearSession clears the cached session', () async {
+      await repository.getCurrentSession();
+      await repository.clearSession();
+      await repository.getCurrentSession();
+
+      verify(() => localDataSource.readJsonObject('session.user')).called(2);
+    });
+
+    test(
+      'an auth state change clears the cache and is re-emitted by watchSessionChanges',
+      () async {
+        final List<void> events = <void>[];
+        final StreamSubscription<void> sub = repository
+            .watchSessionChanges()
+            .listen(events.add);
+
+        await repository.getCurrentSession();
+        authStateController.add(null);
+        await pumpEventQueue();
+        await repository.getCurrentSession();
+
+        expect(events, hasLength(1));
+        verify(() => localDataSource.readJsonObject('session.user')).called(2);
+        await sub.cancel();
+      },
+    );
+
+    test(
+      'a lookup that started before a write does not cache its stale result',
+      () async {
+        final Completer<Map<String, dynamic>?> userRead =
+            Completer<Map<String, dynamic>?>();
+        when(
+          () => localDataSource.readJsonObject('session.user'),
+        ).thenAnswer((_) => userRead.future);
+
+        final Future<Either<Failure, AppSession>> inFlight = repository
+            .getCurrentSession();
+        await repository.recordSuccessfulCloudSync(baseDate);
+        userRead.complete(userJson);
+        await inFlight;
+
+        when(
+          () => localDataSource.readJsonObject('session.user'),
+        ).thenAnswer((_) async => userJson);
+        await repository.getCurrentSession();
+
+        verify(() => localDataSource.readJsonObject('session.user')).called(2);
       },
     );
   });
