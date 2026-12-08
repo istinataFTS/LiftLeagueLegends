@@ -35,7 +35,10 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The bottom is left to the content, which runs under the shell's
+      // floating bottom bar and keeps clear of it itself.
       body: SafeArea(
+        bottom: false,
         child: BlocBuilder<HomeBloc, HomeState>(
           builder: (BuildContext context, HomeState homeState) {
             if (homeState is HomeLoading || homeState is HomeInitial) {
@@ -48,11 +51,17 @@ class HomePage extends StatelessWidget {
             }
 
             if (homeState is HomeError) {
-              return _HomeErrorState(
-                message: homeState.message,
-                onRetry: () {
-                  context.read<HomeBloc>().add(const LoadHomeDataEvent());
-                },
+              // It can't scroll, so it keeps clear of the bar here.
+              return Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                ),
+                child: _HomeErrorState(
+                  message: homeState.message,
+                  onRetry: () {
+                    context.read<HomeBloc>().add(const LoadHomeDataEvent());
+                  },
+                ),
               );
             }
 

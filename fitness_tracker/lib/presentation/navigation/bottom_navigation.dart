@@ -68,9 +68,33 @@ class _BottomNavigationState extends State<BottomNavigation>
     value: 1,
   );
 
+  /// How far a scroll has to run one way before the bar follows it, so the
+  /// small back-and-forth of a finger on the glass can't flick it in and out.
+  static const double _barToggleDistance = 24;
+
+  /// Within this much of the end of the page the bar does not start to hide,
+  /// and a page that comes to rest there brings it back: the last rows sit
+  /// above the bar, in the room the page leaves for it.
+  static const double _barEndRoom = LiftBottomNav.rowHeight;
+
+  /// Which way the user is scrolling the active page; idle while the page
+  /// moves on its own (a programmatic jump, a settle after a resize), which
+  /// must not move the bar.
+  ScrollDirection _userScroll = ScrollDirection.idle;
+
+  /// Distance scrolled since the direction last changed; positive is further
+  /// down the page.
+  double _scrollRun = 0;
+
+  /// The page came to rest at its end while the bar was still on its way
+  /// out. It finishes leaving, then comes back, rather than turning round
+  /// part-way — which read as a stutter at the bottom of a flick.
+  bool _showWhenHidden = false;
+
   @override
   void initState() {
     super.initState();
+    _barController.addStatusListener(_onBarStatus);
     _scheduleNeighbourWarmUp();
   }
 
@@ -97,6 +121,7 @@ class _BottomNavigationState extends State<BottomNavigation>
       _selectedIndex = index;
       _visitedTabs.add(index);
     });
+    _forgetUserScroll();
     _showBar();
     _scheduleNeighbourWarmUp();
 
@@ -128,6 +153,7 @@ class _BottomNavigationState extends State<BottomNavigation>
         _visitedTabs.add(index);
       });
     }
+    _forgetUserScroll();
     // A page arriving under a hidden bar would leave no visible way back out
     // of it.
     _showBar();
@@ -169,39 +195,128 @@ class _BottomNavigationState extends State<BottomNavigation>
     setState(() => _visitedTabs.addAll(neighbours));
   }
 
+  /// Starts the bar on its way only if it isn't already heading there.
+  /// [_onScroll] asks on every frame of a scroll, and each `forward` or
+  /// `reverse` restarts the animation from where it stands, with its first
+  /// tick at zero elapsed time — so asking again every frame froze the bar
+  /// part-way for as long as the finger kept moving, and the page under it
+  /// crept along with it.
   void _showBar() {
-    if (!_barController.isCompleted) _barController.forward();
+    _showWhenHidden = false;
+    final AnimationStatus status = _barController.status;
+    if (status == AnimationStatus.forward ||
+        status == AnimationStatus.completed) {
+      return;
+    }
+    _barController.forward();
   }
 
   void _hideBar() {
-    if (!_barController.isDismissed) _barController.reverse();
+    _showWhenHidden = false;
+    final AnimationStatus status = _barController.status;
+    if (status == AnimationStatus.reverse ||
+        status == AnimationStatus.dismissed) {
+      return;
+    }
+    _barController.reverse();
+  }
+
+  /// A drag can still be running on the page just left — a second finger
+  /// tapped a tab — and its later updates must not move the bar over the
+  /// new page.
+  void _forgetUserScroll() {
+    _userScroll = ScrollDirection.idle;
+    _scrollRun = 0;
+  }
+
+  void _showBarAtRest() {
+    if (_barController.status == AnimationStatus.reverse) {
+      _showWhenHidden = true;
+      return;
+    }
+    _showBar();
+  }
+
+  void _onBarStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _showWhenHidden) {
+      _showBar();
+    }
   }
 
   /// Hide-on-scroll, driven by whichever scrollable the active page owns.
   ///
   /// Only vertical scrolls count — the [PageView]'s own horizontal drags
-  /// surface here too, and a swipe between pages must not move the bar. A
-  /// page that cannot scroll is ignored as well: Home is exactly
-  /// viewport-tall and keeps `AlwaysScrollableScrollPhysics` alive for
-  /// pull-to-refresh, so its refresh drag would otherwise hide the bar on a
-  /// screen with nothing to scroll.
+  /// surface here too, and a swipe between pages must not move the bar. Only
+  /// the user's own scrolling counts, and only once it has run
+  /// [_barToggleDistance] one way: flipping on every change of direction
+  /// made the bar flicker in and out under a finger that wavered.
+  ///
+  /// The bar floats over the page, so hiding it never moves the content and
+  /// it can leave wherever there is page left to read. It does not start to
+  /// within [_barEndRoom] of the end — that covers Home, exactly
+  /// viewport-tall but kept scrollable for pull-to-refresh — and it comes
+  /// back once the page comes to rest there, after any fling has landed. It
+  /// used to come back while the page was still moving, so a fast flick
+  /// turned it round half-way out.
   bool _onScroll(ScrollNotification notification) {
     if (notification.metrics.axis == Axis.horizontal) {
       if (notification is ScrollStartNotification) _prepareNeighbours();
       return false;
     }
 
-    if (notification is! UserScrollNotification) return false;
-    if (notification.metrics.maxScrollExtent <= 0) return false;
+    // Only the page on screen steers the bar. A page left behind can still be
+    // scrolling — a finger still on it while another taps a tab.
+    final int? page = notification.context
+        ?.getInheritedWidgetOfExactType<_PageIndex>()
+        ?.index;
+    if (page != null && page != _selectedIndex) return false;
 
-    switch (notification.direction) {
-      case ScrollDirection.reverse:
-        _hideBar();
-      case ScrollDirection.forward:
-        _showBar();
-      case ScrollDirection.idle:
-        break;
+    if (notification is UserScrollNotification) {
+      _userScroll = notification.direction;
+      _scrollRun = 0;
+      return false;
     }
+
+    if (notification is ScrollEndNotification) {
+      if (notification.metrics.extentAfter < _barEndRoom) _showBarAtRest();
+      return false;
+    }
+
+    if (notification is! ScrollUpdateNotification) return false;
+    if (_userScroll == ScrollDirection.idle) return false;
+
+    final ScrollMetrics metrics = notification.metrics;
+    if (metrics.pixels <= metrics.minScrollExtent) {
+      _scrollRun = 0;
+      _showBar();
+      return false;
+    }
+
+    final double delta = notification.scrollDelta ?? 0;
+    if (delta == 0) return false;
+    if (_scrollRun != 0 && (delta > 0) != (_scrollRun > 0)) _scrollRun = 0;
+    _scrollRun += delta;
+
+    if (_scrollRun >= _barToggleDistance) {
+      if (metrics.extentAfter >= _barEndRoom) _hideBar();
+    } else if (_scrollRun <= -_barToggleDistance) {
+      _showBar();
+    }
+    return false;
+  }
+
+  /// A page whose content shrinks under a hidden bar — rows collapsed, a
+  /// lighter day picked — can be left with nothing to scroll, and so with no
+  /// way to scroll the bar back. Show it then.
+  ///
+  /// Wired per page and checked against the active one: the pages kept alive
+  /// either side report their own metrics too, for instance when the bar
+  /// hands its height back, and a short neighbour must not pull the bar up
+  /// over the page being read.
+  bool _onPageScrollMetrics(int index, ScrollMetricsNotification notification) {
+    if (index != _selectedIndex || notification.depth != 0) return false;
+    if (notification.metrics.axis == Axis.horizontal) return false;
+    if (notification.metrics.maxScrollExtent <= 0) _showBar();
     return false;
   }
 
@@ -254,12 +369,17 @@ class _BottomNavigationState extends State<BottomNavigation>
   }
 
   void _ensureNutritionLogDataLoaded() {
+    final NutritionLogBloc nutritionLogBloc = context.read<NutritionLogBloc>();
     if (_didRequestNutritionLogData) {
+      // The Log tabs are kept alive, and the bloc they share may hold another
+      // day by now: yesterday after midnight, or a past day a History sheet
+      // loaded. Entering the tab brings it back to today.
+      nutritionLogBloc.add(const CatchUpToTodayEvent());
       return;
     }
 
     _didRequestNutritionLogData = true;
-    context.read<NutritionLogBloc>().add(LoadDailyLogsEvent(DateTime.now()));
+    nutritionLogBloc.add(LoadDailyLogsEvent(DateTime.now()));
   }
 
   /// Each page's widget, built once per settings value. The shell rebuilds
@@ -303,6 +423,11 @@ class _BottomNavigationState extends State<BottomNavigation>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // The pages run under the bar, which floats over them; the Scaffold
+      // pads them by its height (`MediaQuery.padding.bottom`), and each page
+      // leaves that room at the end of its scrolling content. See
+      // `LiftBottomNav.visibility`.
+      extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: PageView.builder(
@@ -312,15 +437,21 @@ class _BottomNavigationState extends State<BottomNavigation>
           allowImplicitScrolling: true,
           itemCount: _tabCount,
           onPageChanged: _onPageChanged,
-          itemBuilder: (BuildContext context, int index) =>
-              _KeepAlivePage(child: _buildPageForIndex(index)),
+          itemBuilder: (BuildContext context, int index) => _KeepAlivePage(
+            child: _PageIndex(
+              index: index,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (ScrollMetricsNotification notification) =>
+                    _onPageScrollMetrics(index, notification),
+                child: _buildPageForIndex(index),
+              ),
+            ),
+          ),
         ),
       ),
-      // Collapsing from the top edge sinks the bar below the bottom of the
-      // screen rather than shrinking it in place, and hands the space back to
-      // the page instead of covering content with an overlay. The transition
-      // lives inside `LiftBottomNav`, under its `SafeArea`, so the system
-      // navigation inset stays reserved while the bar is away — see
+      // The row slides down out of a slot that keeps its size, so the bar
+      // moving never lays the page out again; the system navigation inset
+      // under it stays covered while the row is away — see
       // `LiftBottomNav.visibility`.
       bottomNavigationBar: LiftBottomNav(
         selectedIndex: _selectedIndex,
@@ -329,6 +460,16 @@ class _BottomNavigationState extends State<BottomNavigation>
       ),
     );
   }
+}
+
+/// Which page of the [PageView] a scroll notification comes from.
+class _PageIndex extends InheritedWidget {
+  const _PageIndex({required this.index, required super.child});
+
+  final int index;
+
+  @override
+  bool updateShouldNotify(_PageIndex oldWidget) => index != oldWidget.index;
 }
 
 /// Keeps a page's `State` alive while the [PageView] scrolls it out of range.

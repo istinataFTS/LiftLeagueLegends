@@ -98,6 +98,7 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 
 1. [dart-define-is-build-time-not-runtime](#dart-define-is-build-time-not-runtime)
 2. [supabase-disabled-by-default](#supabase-disabled-by-default)
+3. [android-stretch-overscroll-hitches-when-a-list-hits-an-edge](#android-stretch-overscroll-hitches-when-a-list-hits-an-edge)
 
 ### Other
 
@@ -112,6 +113,8 @@ Numbered steps or a short paragraph. State what to do and what *not* to do.
 9. [full-width-elevated-button-crashes-inside-a-row](#full-width-elevated-button-crashes-inside-a-row)
 10. [body-overlays-are-registered-to-the-base-arts-ink-box](#body-overlays-are-registered-to-the-base-arts-ink-box)
 11. [app-would-not-open-offline-identity-tied-to-gotrue-session](#app-would-not-open-offline-identity-tied-to-gotrue-session)
+12. [kept-alive-log-tabs-must-not-cache-today](#kept-alive-log-tabs-must-not-cache-today)
+13. [shell-pages-run-under-the-floating-bottom-bar](#shell-pages-run-under-the-floating-bottom-bar)
 
 ---
 
@@ -858,6 +861,37 @@ Normal runs need no flags. To run with no backend, build with `--dart-define=ENA
 
 ---
 
+### android-stretch-overscroll-hitches-when-a-list-hits-an-edge
+
+- **Severity:** Low
+- **Status:** Mitigated
+- **First observed:** 2026-12-07
+- **Last verified:** 2026-12-07
+- **Area:** platform
+
+**Symptom**
+
+Scrolling is smooth until a moving list hits its top or bottom; that frame takes 25–55 ms (3–6 frames lost at 120 Hz), worst when a fast flick lands. A stretch started from rest at an edge is smooth, so the hitch looks tied to particular spots on a page, or to the bottom bar, which moves at about the same moment.
+
+**Root cause**
+
+Material 3 on Android wraps every scrollable in `StretchingOverscrollIndicator`, which draws the scrollable through a `Transform` with `filterQuality: FilterQuality.medium` whenever the stretch is non-zero — an off-screen layer. In a profile build traced with `--ez trace-systrace true`, almost all of the slow frame was one `Canvas::saveLayer` call on the raster thread (23–53 ms, against about 1.3 ms for a whole normal frame) on a Galaxy S22 Ultra (Exynos 2200, Impeller on Vulkan). It happened on History and on Library alike.
+
+**Workaround / fix**
+
+1. The app uses `LiftScrollBehavior`, which builds no overscroll indicator: lists stop at their edges. With it, the same edge hits measured 0 slow frames.
+2. Do not bring back `MaterialScrollBehavior`'s default indicator, or a `ScrollConfiguration` that re-enables it on one screen, without measuring an edge hit on a phone first.
+3. When measuring an edge hit, don't overshoot the top in the setup: that fires pull-to-refresh, and its sync can land mid-measurement as a separate 36 ms main-thread stall.
+
+**References**
+
+- `lib/app/lift_scroll_behavior.dart` — the behaviour and the numbers
+- `lib/app/app.dart` — `scrollBehavior`
+- `test/app/lift_scroll_behavior_test.dart`
+- PR `#221` — found while testing on a phone
+
+---
+
 ## Other
 
 ### history-renders-orphaned-sets-not-hides-them
@@ -1193,3 +1227,71 @@ Do not put a network call back on the cold-start path, and do not treat a null g
 - `lib/core/session/session_sync_service_impl.dart` — offline sign-out, `countUnsyncedChanges`
 - `lib/app/reauth_banner.dart` — "Sign in again to sync" notice
 - `docs/superpowers/specs/2026-12-02-offline-first-startup-design.md` — sections 1–5
+
+---
+
+### kept-alive-log-tabs-must-not-cache-today
+
+- **Severity:** High
+- **Status:** Resolved-but-monitor
+- **First observed:** 2026-12-05
+- **Last verified:** 2026-12-07
+- **Area:** other
+
+**Symptom**
+
+A set, meal or macros entry logged shortly after midnight is saved under the previous day. It shows up in History on yesterday's date, and today's Log feed and "Today so far" card don't show it. The same happens on the first log of the morning when the app stayed in memory overnight.
+
+**Root cause**
+
+The Log tabs stored "today" once, in `initState`, as `widget.initialDate ?? DateTime.now()`, and used that stored date for every entry. The navigation shell keeps pages alive and, since `672b3c5`, builds the page next to the current one after 400 ms of idle, so the Log page is usually built the moment Home settles and then lives for the whole session. Its stored date goes stale at midnight. The nutrition bloc made it worse: after an add it reloaded the day it had loaded last, not the day the entry was saved to, so the new entry never appeared.
+
+**Workaround / fix**
+
+1. In a page the shell may keep alive, read "today" when it's needed: `DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();`. Do not store `DateTime.now()` in `initState` or a field.
+2. Take a `Clock` (default `const SystemClock()`) so tests can cross midnight with `FakeClock`.
+3. After adding an entry, reload the day the entry was saved to (`NutritionLogBloc._onAddNutritionLog` passes `loggedAt` as the day to reload, and only once the write succeeds).
+4. The bloc can still hold yesterday after midnight, or a past day a History sheet loaded (the bloc is shared). After a sync, `RefreshCurrentDayLogsEvent` moves on to the new today only when the shown day was today when loaded: a sync can finish while a History sheet shows its day. `CatchUpToTodayEvent` loads today whenever another day is held; only the screens that show today send it, while on screen (the shell entering its Log tab, the Macros and Meal tabs rebuilt by their page), and a History sheet is modal, so it never overwrites a day being shown.
+5. `LogPage` hands its tabs its own `initialDate` — null in the shell. It used to pass `widget.initialDate ?? DateTime.now()`, which pinned the day the page was last built, so the tab-level fix above never reached the shell's tabs.
+
+**References**
+
+- `lib/features/log/presentation/widgets/log_exercise_tab.dart` — `_selectedDate`
+- `lib/features/log/presentation/widgets/log_meal_tab.dart` — `_selectedDate`
+- `lib/features/log/presentation/widgets/log_macros_tab.dart` — `_selectedDate`
+- `lib/features/log/application/nutrition_log_bloc.dart` — `_onAddNutritionLog`
+- `lib/presentation/navigation/bottom_navigation.dart` — pages kept alive and built while idle
+- `test/features/log/widgets/log_exercise_tab_test.dart` — "a set logged after midnight goes to the new day"
+- PR `#221` — found while testing on a phone
+
+---
+
+### shell-pages-run-under-the-floating-bottom-bar
+
+- **Severity:** Low
+- **Status:** Active
+- **First observed:** 2026-12-07
+- **Last verified:** 2026-12-07
+- **Area:** other
+
+**Symptom**
+
+A page shown in the bottom-navigation shell has its last rows hidden behind the bottom bar, and they can't be scrolled into view. Or a page that wraps itself in a bottom `SafeArea` shows an empty strip of ground where the bar was once the bar slides away.
+
+**Root cause**
+
+The shell's `Scaffold` uses `extendBody: true`, so every page is laid out under the bar, and the bar's full height (its 58dp row plus the system navigation inset) arrives as `MediaQuery.padding.bottom`. The bar slides its row out of view without changing size, so the page never has to lay itself out again while the bar moves. It used to grow and shrink with the bar: a whole-page layout on every frame of the animation, and near the end of a page the content was pulled back under the finger. A fast flick to the bottom of History also turned the bar round half-way out, which read as a stutter.
+
+**Workaround / fix**
+
+1. End each page's scrolling content with `MediaQuery.paddingOf(context).bottom` of room: a `SingleChildScrollView`/`ListView` bottom padding, or a trailing sliver. `LibraryTabScrollView` adds it for both Library tabs, and `librarySliverFill` keeps a fill's content clear of the bar instead of adding scroll.
+2. Don't consume the padding with a page-level `SafeArea` (use `SafeArea(bottom: false)`): that reserves a fixed slot and leaves an empty strip when the bar hides.
+3. A page with its own bottom dock (Log) keeps its vertical scroll notifications from the shell, so the bar stays and the dock's `SafeArea` stands it on top of the bar.
+
+**References**
+
+- `lib/presentation/navigation/bottom_navigation.dart` — `extendBody`, `_onScroll`
+- `lib/presentation/navigation/lift_bottom_nav.dart` — `visibility`, `_ScreenGround`
+- `lib/features/log/presentation/pages/log_page.dart` — vertical scroll kept from the shell
+- `test/presentation/navigation/bottom_navigation_test.dart` — "a flick that lands at the end lets the bar finish leaving, then brings it back"
+- PR `#221` — found while testing on a phone

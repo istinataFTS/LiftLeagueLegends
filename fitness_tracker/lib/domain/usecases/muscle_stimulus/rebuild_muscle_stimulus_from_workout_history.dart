@@ -1,4 +1,6 @@
 import 'package:dartz/dartz.dart';
+import 'package:uuid/data.dart';
+import 'package:uuid/rng.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/enums/data_source_preference.dart';
@@ -25,7 +27,14 @@ class RebuildMuscleStimulusFromWorkoutHistory {
   final MuscleStimulusRepository muscleStimulusRepository;
   final CalculateMuscleStimulus calculateMuscleStimulus;
   final Clock _clock;
-  final Uuid _uuid = const Uuid();
+
+  /// Ids for derived rows that are thrown away and rebuilt on every sync,
+  /// one per muscle per day of history — thousands of them. The default
+  /// generator makes four reads of the system's secure random source per id,
+  /// and that cost about 30 ms on the UI thread on a Galaxy S22 Ultra: a
+  /// freeze at the end of every sync, felt as a scroll hitch. These ids have
+  /// to be unique, not unguessable.
+  final Uuid _uuid = Uuid(goptions: GlobalOptions(MathRNG()));
 
   /// Rebuilds all muscle stimulus records for [userId] from their full workout
   /// history.  Only the records belonging to [userId] are cleared and

@@ -522,7 +522,16 @@ class LibraryTabScrollView extends StatelessWidget {
         // Keeps the refresh drag alive on the empty and no-results states,
         // which fill the viewport exactly and so have nothing to scroll.
         physics: const AlwaysScrollableScrollPhysics(),
-        slivers: slivers,
+        slivers: <Widget>[
+          ...slivers,
+          // Room for the shell's bottom bar, which floats over the page. A
+          // fill leaves it inside itself instead (see [librarySliverFill]):
+          // anything after it would make those states scroll.
+          if (slivers.isEmpty || slivers.last is! SliverFillRemaining)
+            SliverToBoxAdapter(
+              child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+            ),
+        ],
       ),
     );
   }
@@ -552,7 +561,17 @@ class LibraryTabScrollView extends StatelessWidget {
 /// accessibility text scale, and the `LayoutBuilder` driving that centring
 /// cannot answer the intrinsic-height query `hasScrollBody: false` puts to
 /// its child.
-Widget librarySliverFill(Widget child) => SliverFillRemaining(child: child);
+///
+/// The fill runs under the shell's bottom bar, so its content keeps clear of
+/// it by the bar's height.
+Widget librarySliverFill(Widget child) => SliverFillRemaining(
+  child: Builder(
+    builder: (BuildContext context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+      child: child,
+    ),
+  ),
+);
 
 /// Shared body for the empty, no-results and error states.
 ///
