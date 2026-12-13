@@ -8,7 +8,7 @@ The project is designed around a clean feature-based structure, scalable archite
 
 LiftLeagueLegends is making sure recording workouts and nutrition is effortless and easy to maintain day by day.
 
-Users can log workouts, record meals, monitor nutrition, create/remove/edit exercises and meals, track progress, set personal targets for training and nutrition, and interact with an AI voice assistant for hands-free logging.
+Users can log workouts, record meals, monitor nutrition, create/remove/edit exercises and meals, track progress, and set personal targets for training and nutrition.
 
 ## Platform Support
 
@@ -21,14 +21,7 @@ Users can log workouts, record meals, monitor nutrition, create/remove/edit exer
 - Dart – primary programming language
 - flutter_bloc – state management
 - sqflite – local database support (offline-first, source of truth synced from Supabase)
-- Supabase – primary backend for authenticated users (Auth, Database, Edge Functions)
-- OpenAI – AI provider for voice speech-to-text (Whisper) and chat (GPT-4o-mini), called server-side via Supabase Edge Functions
-- flutter_tts – on-device text-to-speech for voice replies (no server cost)
-- speech_to_text – on-device speech-to-text used as an offline fallback
-- sherpa_onnx – on-device wake-word keyword spotting (offline, no access key)
-- record – microphone capture for remote Whisper transcription
-- permission_handler – runtime microphone and speech permissions
-- http – HTTP client for multipart STT uploads
+- Supabase – primary backend for authenticated users (Auth, Database)
 - get_it – dependency injection
 - dartz – functional programming utilities
 - connectivity_plus – network connectivity detection
@@ -43,8 +36,6 @@ Users can log workouts, record meals, monitor nutrition, create/remove/edit exer
 - ✅ Meal library management
 - ✅ History and progress tracking
 - ✅ Profile and app session support
-- ✅ Voice-based AI assistant for hands-free workout, meal, and nutrition logging
-- ✅ On-device wake word and headphone tap-to-wake (Android) for hands-free activation
 - ✅ Supabase-powered synchronization for authenticated users
 - ✅ Offline fallback support when internet connection is unavailable
 
@@ -55,22 +46,14 @@ Users can log workouts, record meals, monitor nutrition, create/remove/edit exer
 - History – review past activity and tracking data
 - Library – manage reusable exercises and meals
 - Profile – user and app-related information
-- Settings – app preferences and voice configuration
+- Settings – app preferences
 
-## Voice Assistant
+## Voice Assistant (paused)
 
-The voice assistant is split between on-device I/O and a single Supabase Edge Function. **An internet connection is currently required** — the assistant is driven by a server-side LLM, so it does not yet function offline.
-
-- **Chat** – GPT-4o-mini behind a Supabase Edge Function, with a server-enforced daily spend cap. This is the brain of the assistant and requires connectivity.
-- **Speech-to-text** – remote Whisper for better gym-jargon recognition, with an on-device engine also in place. The on-device path is groundwork for a future fully-offline assistant rather than a runtime fallback today (there's no value in offline STT while the chat model still needs the network).
-- **Text-to-speech** – fully on-device, no server call.
-- **Wake word** – on-device keyword spotting, offline and with no access key required.
-
-If Supabase is not configured, the voice module degrades gracefully and remote calls return a server failure.
+An AI voice assistant shipped earlier and was removed in August 2026 (PRs #204–#208), along with its packages, permissions and server functions. It may return. The last working version is tagged `voice-frozen`.
 
 ## Planned Features
 - Deeper AI integration for personalized workout and nutrition recommendations
-- Fully offline voice assistant (on-device LLM) so the bot works without a network connection
 - Push notifications for goal reminders and training streaks
 - Social features for sharing progress and competing with friends
 - Full iOS support (Xcode project, icons, and CI build)
