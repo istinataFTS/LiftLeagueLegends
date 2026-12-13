@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-07.
+machines. Last updated: 2026-12-13.
 
 ## Working with the user
 
@@ -29,96 +29,72 @@ machines. Last updated: 2026-12-07.
 
 ## Where the work stands
 
-Branches are stacked; each builds on the one before:
+**Everything is on `main`; no feature PRs are open.** #220
+(`feat/offline-first-startup`) was squash-merged on 2026-12-13 as `cd6a2ff`.
+It carries #221 (squash `2546872`) and #222, so `main` now has:
 
-1. `feat/offline-first-startup` is PR #220 (offline-first and fast data).
-   Open. **All five manual checks passed on the phone on 2026-12-05**
-   (airplane-mode cold start, offline set survives restart, reconnect syncs,
-   offline sign-out warns, "connected but no internet" via a bogus Private
-   DNS). The boxes in the PR description are not ticked yet; ask before
-   editing the PR.
-2. `perf/rendering-smoothness` (in PR #221):
-   - `f331353` adds the on-device frame test (see below).
-   - `7eee2fd` reuses page widgets, so a swipe no longer rebuilds Home and
-     History. Repeat swipes dropped from about 12 ms of UI work to 3–4 ms, and
-     from 2–36 late frames to 0–2.
-   - `2472f8c` builds Library's Meals tab on first open. Library's first open
-     took 53 ms.
-   - `672b3c5` builds neighbouring pages after 400 ms of idle, with
-     `allowImplicitScrolling` on.
-3. `feat/boot-animation` (in PR #221):
-   - `e496d5c` adds `BootHost` (`lib/app/boot/`). The logo assembles from six
-     pieces (`assets/branding/boot/`, made by
-     `tool/branding/split_boot_logo.py`). The app is built underneath once the
-     logo stops moving, the body images are decoded, and then the logo pumps
-     and fades. The launch screen and the Android 12+ splash use `#1B222A`.
-   - The user watched it on the phone on 2026-12-05 and liked it.
-   - `ba76f0a` fixes a bug found while testing: the Log tabs stored "today"
-     when built, and the shell keeps them alive, so entries after midnight
-     landed on the previous day. See `KNOWN_ISSUES.md`
-     `kept-alive-log-tabs-must-not-cache-today`. CI green.
-   - Bottom bar hide-on-scroll (user report: History "buggy and laggy" with
-     rows expanded, then "lags at the top and bottom"). `8fa06c3`,
-     `4b35836`, `bf26b01`, `813dcb8` tuned the resizing bar; on 2026-12-07
-     (other PC) the user said it was "significantly better" but the bar still
-     stuttered coming back at the bottom. Measured: a fast flick started the
-     hide, reached the end, and turned the bar round half-way. Replaced with
-     a **floating bar** (user's choice):
-     - shell `Scaffold(extendBody: true)`; the row slides inside a 58dp slot
-       that never changes size, so the page is never laid out again; the
-       system-inset strip under it keeps a ground fill (`_ScreenGround`, a
-       screen-sized `LiftGround` clipped to the bar);
-     - every tab pads its scroll content by `MediaQuery.padding.bottom`
-       (History, Home, Library, Profile); Log keeps its vertical scroll
-       notifications from the shell, so the bar never hides there (its docks
-       stand on the bar). See `KNOWN_ISSUES.md`
-       `shell-pages-run-under-the-floating-bottom-bar`;
-     - hides after 24 dp down unless within a bar-height of the end; shows
-       on 24 dp up, at the top, and when the page comes to rest at its end
-       (after a still-running hide finishes, not half-way).
-   - **Edge-hit hitch was the stretch overscroll**, not the bar: one frame of
-     25–55 ms whenever a *moving* list hit its top or bottom (History and
-     Library alike; a stretch from rest was smooth). Profile build traced
-     with `--ez trace-systrace true`: one `Canvas::saveLayer` of 23–53 ms on
-     the raster thread. `LiftScrollBehavior` (`lib/app/`) drops the
-     overscroll indicator; user tried it on the phone and chose "just stop".
-     Same edge hits then measured 0 late frames. `KNOWN_ISSUES.md`
-     `android-stretch-overscroll-hitches-when-a-list-hits-an-edge`.
-   - **Sync freeze**: every sync ends with `RebuildMuscleStimulusFromWorkoutHistory`
-     on the UI isolate; ~28 of its ~33 ms were `Uuid.v4()` making four secure-RNG
-     reads per id (one row per muscle per day of history). Found with the
-     VM service CPU profiler (`setFlag profiler=true`, `getCpuSamples`) on a
-     profile build. Switched to `MathRNG`: pull-to-refresh went from 40 + 21 ms
-     frames to one ~29 ms frame. The rest is the rebuild + bloc reloads on the
-     UI isolate; moving the rebuild to an isolate is the next step if it
-     matters. Pull-to-refresh also fires when a drag *starts* at the very top
-     (e.g. a second flick up) — test setups that overshoot the top trigger it.
+- offline-first startup: the app opens and works offline, and screens read
+  from the phone's database (all five manual checks passed on 2026-12-05);
+- smoother tab swipes: page widgets are reused, neighbouring pages are built
+  after 400 ms of idle, and Library's Meals tab is built on first open
+  (Library's first open went from 53 ms to 1.5 ms);
+- the boot animation (`BootHost` in `lib/app/boot/`, pieces in
+  `assets/branding/boot/` made by `tool/branding/split_boot_logo.py`);
+- the floating bottom bar: it slides inside a fixed 58dp slot so the page is
+  never laid out again, and every tab pads its content by
+  `MediaQuery.padding.bottom` (`KNOWN_ISSUES.md`
+  `shell-pages-run-under-the-floating-bottom-bar`);
+- no stretch overscroll (`LiftScrollBehavior` in `lib/app/`): the stretch
+  cost one 25–55 ms frame whenever a moving list hit an edge
+  (`KNOWN_ISSUES.md`
+  `android-stretch-overscroll-hitches-when-a-list-hits-an-edge`);
+- `MathRNG` ids in the stimulus rebuild after each sync (the secure-RNG
+  `Uuid.v4()` was ~28 of its ~33 ms);
+- the Log midnight fixes: `LogPage` no longer pins `DateTime.now()` into its
+  kept-alive tabs, and `CatchUpToTodayEvent` moves them to the new day
+  (`KNOWN_ISSUES.md` `kept-alive-log-tabs-must-not-cache-today`).
 
-Branches 2 and 3 were **#221** (`feat/boot-animation` →
-`feat/offline-first-startup`), squash-merged on 2026-12-03 as `2546872`.
-Everything after it on `feat/boot-animation` (the Log fix, the bar work,
-the stretch and sync-freeze fixes) is **#222**, same head and base, opened
-2026-12-07. `1b6779c` merges the squash back so #222 shows only new files;
-its Commits tab still lists #221's old commits. Retarget #222 to `main`
-once #220 merges.
+The phone has the release build from `c288492` (same app code as `main`),
+installed 2026-12-08. CI on `cd6a2ff` passed on 2026-12-13.
 
-**CI is green on #220 and #221** (2026-12-03). It had been failing at
-`flutter build apk --debug` with Gradle's "What went wrong: 25.0.5.1": the
-runner image moved to `ubuntu-26.04`, whose default JDK is 25, and Gradle
-8.12 can't run on it. `8bbf257` on `feat/offline-first-startup` pins Temurin
-17 in `.github/workflows/flutter_ci.yml`; `69a1564` merges it into
-`feat/boot-animation`. `main` still lacks the pin until #220 merges, so any
-other PR against `main` fails the same way until then.
+Branch new work from an up-to-date `main` (`git checkout main && git pull`).
+Every other branch on GitHub is merged: through its own PR, or (for
+`perf/rendering-smoothness`) inside `feat/boot-animation`.
 
 Next steps:
-- watch #222's CI (the user confirmed History smooth on the phone on
-  2026-12-07);
-- find why swipes drop frames at 120 Hz (see the 2026-12-05 run below);
-- tick #220's checklist in the PR (with the user's OK);
-- retarget #222 to `main` once #220 merges.
-- The user keeps product notes in an untracked `idei.txt` at the repo
-  root on the Ubuntu machine. It is deliberately not committed (public
-  repo); ask them before reading or using it.
+- about 29 ms UI freeze once per sync (the stimulus rebuild plus bloc
+  reloads on the UI isolate); move the rebuild to an isolate if it matters;
+- swipes drop frames at 120 Hz from drawing cost (see the 2026-12-05 run
+  below);
+- the user keeps product notes in an untracked `idei.txt` at the repo root
+  on the Ubuntu machine. It is deliberately not committed (public repo); ask
+  them before reading or using it.
+
+## Voice assistant: frozen
+
+The AI voice assistant was removed in #204–#208 (August 2026). The user may
+bring it back, so it is frozen, not abandoned.
+
+- **Gone:** all voice code, tests, packages, microphone/speech permissions,
+  wake-word models, the four Edge Functions (`voice-chat`, `voice-stt`,
+  `voice-transcribe`, `voice-tts`) and the `voice_sessions` /
+  `voice_usage_log` tables on the live project (checked 2026-12-08). The
+  two database functions the cleanup script was also meant to drop,
+  `voice_session_append_turn` and `global_voice_spend_since`, were never
+  checked; drop them by hand if they are still there. The last repo leftovers
+  (README text, `tool/wake_words/`, `supabase/ops/drop_voice_schema.sql`,
+  the 16 `voice` branches) were cleared on 2026-12-13.
+- **Restart point:** tag `voice-frozen` (`44de450`, 2026-08-08). Two voice
+  branches never had a PR; their tips are kept as tags
+  `archive/fix-voice-bot-usability` and
+  `archive/fix-voice-bot-stt-continuous-listening`.
+- **To bring it back:** restore the code from `voice-frozen`, redeploy the
+  four functions, add the tables back with a new migration (the old ones
+  were deleted from history), set the OpenAI secret, and allow `voice` as a
+  `KNOWN_ISSUES.md` area again (`test/tool/known_issues_schema_test.dart`
+  rejects it on purpose).
+- **Unknown:** whether an OpenAI key is still in Supabase's Edge Function
+  secrets. If so, the user should delete or revoke it until voice returns.
 
 ## Performance findings (Galaxy S22 Ultra SM-S908B, Exynos 2200)
 
@@ -189,6 +165,14 @@ Next steps:
   prints only in debug builds (`kDebugMode` in `AppLogger._log`);
   `--dart-define=ENABLE_DEBUG_LOGS=true` doesn't change that — it only
   gates a few call sites, such as the seeding logs.
+- **Raster-thread traces:** start a profile build with
+  `--ez trace-systrace true` and record with atrace; that is how the
+  stretch overscroll showed up as one 23–53 ms `Canvas::saveLayer`.
+- **Where UI-isolate time goes:** on a profile build, use the VM service
+  CPU profiler (`setFlag profiler=true`, then `getCpuSamples`); that found
+  the `Uuid.v4()` cost in the sync freeze.
+- **Pull-to-refresh fires when a drag starts at the very top** (for example
+  a second flick up). Test setups that overshoot the top trigger a sync.
 
 ## Gotchas
 

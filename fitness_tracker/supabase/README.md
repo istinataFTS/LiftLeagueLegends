@@ -3,7 +3,11 @@
 This directory holds the Postgres schema, migrations, and one-off
 maintenance scripts for the app's Supabase backend. There are no Edge
 Functions here — the voice bot that used to live in `functions/` was
-removed in Spec A, along with its migrations, tables, and functions.
+removed in Spec A, along with its migrations, tables, and functions. The
+live project no longer has the voice tables, so the one-off script that
+dropped them was deleted. If the `voice_session_append_turn` or
+`global_voice_spend_since` database functions are still there, drop them by
+hand. The last version with the voice bot is the `voice-frozen` tag.
 
 ## Contents
 
@@ -12,8 +16,6 @@ removed in Spec A, along with its migrations, tables, and functions.
   against a brand-new project only; an existing project evolves through
   `migrations/` instead.
 - `migrations/` — ordered SQL migrations for the linked Supabase project.
-- `ops/` — one-off, hand-run SQL scripts that are deliberately **not**
-  migrations. See `ops/drop_voice_schema.sql` below.
 - `config.toml` — local Supabase CLI configuration (used by `supabase
   start` / `supabase db push`).
 - `cleanup_duplicate_exercises_and_meals.sql`,
@@ -47,20 +49,11 @@ Deploys are manual: trigger the `Supabase Deploy` GitHub Action
 the repo root) to push pending migrations to the linked project. Review the
 pending migrations first — never deploy out of order.
 
-## `ops/drop_voice_schema.sql`
+## Old voice migrations
 
-A one-off, hand-run cleanup script — not a migration, not applied
-automatically by `supabase db push`. Spec A deleted the four voice
-migrations from history instead of adding reverting migrations, so this
-script exists to bring an already-deployed project back in line with the
-current `schema.sql`: it drops the `voice_sessions` and `voice_usage_log`
-tables and the `voice_session_append_turn` and `global_voice_spend_since`
-functions.
-
-**This is owner-run, by hand, against the live project.** Execute it once
-via the Supabase Dashboard SQL Editor (see the file's own header for the
-exact instructions), then repair the migration ledger so `supabase db push`
-stops complaining about remote versions with no local migration file:
+Spec A deleted the four voice migrations from history instead of adding
+reverting ones. If `supabase db push` complains about remote versions with
+no local migration file, mark them reverted:
 
 ```sh
 supabase migration repair --status reverted 20260507000000
