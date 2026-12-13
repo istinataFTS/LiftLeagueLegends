@@ -337,4 +337,68 @@ void main() {
       handle.dispose();
     });
   });
+
+  // The shell's bottom bar floats over the page, and the Scaffold hands its
+  // height down as bottom padding.
+  group('LibraryTabScrollView', () {
+    const double barRoom = 100;
+
+    Widget buildSubject(List<Widget> slivers) {
+      return MaterialApp(
+        theme: LiftTheme.dark(),
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(padding: const EdgeInsets.only(bottom: barRoom)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: LibraryTabScrollView(onRefresh: () async {}, slivers: slivers),
+        ),
+      );
+    }
+
+    ScrollPosition positionOf(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable)).position;
+
+    testWidgets('a list ends above the bottom bar', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(<Widget>[
+          SliverList.builder(
+            itemCount: 30,
+            itemBuilder: (BuildContext context, int i) =>
+                SizedBox(key: ValueKey<int>(i), height: 50),
+          ),
+        ]),
+      );
+
+      final ScrollPosition position = positionOf(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+
+      final double screen = tester.getSize(find.byType(Scaffold)).height;
+      expect(
+        tester.getBottomLeft(find.byKey(const ValueKey<int>(29))).dy,
+        screen - barRoom,
+      );
+    });
+
+    // Anything after the fill would make the empty and error states scroll,
+    // so the fill keeps its content clear of the bar itself.
+    testWidgets('a fill keeps clear of the bottom bar without scrolling', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(<Widget>[
+          librarySliverFill(const Center(child: Text('empty'))),
+        ]),
+      );
+
+      expect(positionOf(tester).maxScrollExtent, 0);
+      final double screen = tester.getSize(find.byType(Scaffold)).height;
+      expect(tester.getCenter(find.text('empty')).dy, (screen - barRoom) / 2);
+    });
+  });
 }

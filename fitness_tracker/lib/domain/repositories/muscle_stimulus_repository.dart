@@ -58,6 +58,14 @@ abstract class MuscleStimulusRepository {
     DateTime? endDate,
   });
 
+  /// Sum of [daily_volume] per muscle group owned by the current user,
+  /// optionally constrained to [[startDate], [endDate]] inclusive. One query
+  /// covers every muscle; a muscle with no rows is absent from the map.
+  Future<Either<Failure, Map<String, double>>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  });
+
   /// Delete stimulus records older than [date].
   Future<Either<Failure, void>> deleteOlderThan(DateTime date);
 
@@ -67,4 +75,12 @@ abstract class MuscleStimulusRepository {
   /// Remove all stimulus records belonging to [userId].
   /// Called on sign-out to prevent cross-profile data leakage.
   Future<Either<Failure, void>> clearStimulusForUser(String userId);
+
+  /// Replaces every stimulus record owned by [userId] with [records] in one
+  /// transaction. Used by the full rebuild, so a reader never sees a
+  /// half-rebuilt projection. Other users' records are never touched.
+  Future<Either<Failure, void>> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulus> records,
+  );
 }

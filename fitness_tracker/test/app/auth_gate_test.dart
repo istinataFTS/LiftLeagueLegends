@@ -149,4 +149,28 @@ void main() {
       expect(find.byType(SignInPage), findsNothing);
     },
   );
+
+  testWidgets(
+    'renders authenticatedChild when the session needs re-authentication',
+    (tester) async {
+      final cubit = _MockProfileCubit();
+      when(() => cubit.state).thenReturn(
+        const ProfileState(
+          session: AppSession(
+            user: AppUser(id: 'user-1', email: 'user-1@test.com'),
+            needsReauthentication: true,
+          ),
+          isLoading: false,
+          hasLoaded: true,
+        ),
+      );
+
+      await tester.pumpWidget(_harness(cubit));
+
+      // A lost server login keeps the user in the app; only their own
+      // sign-out leads to SignInPage.
+      expect(find.byKey(_authenticatedChildKey), findsOneWidget);
+      expect(find.byType(SignInPage), findsNothing);
+    },
+  );
 }

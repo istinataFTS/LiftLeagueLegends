@@ -40,4 +40,9 @@ abstract class SessionSyncService {
   Future<SessionSyncActionResult> runManualRefresh();
 
   Future<SessionSyncActionResult> signOut();
+
+  /// Number of local changes the server hasn't received yet: pending set,
+  /// meal, nutrition-log and exercise rows, plus queued deletes. Signing
+  /// out deletes them, so the profile page warns when this is above zero.
+  Future<int> countUnsyncedChanges();
 }

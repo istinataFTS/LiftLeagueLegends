@@ -76,13 +76,23 @@ class MuscleVisualInitial extends MuscleVisualState {
 }
 
 class MuscleVisualLoading extends MuscleVisualState {
-  const MuscleVisualLoading(this.period, {this.mode = MuscleMapMode.volume});
+  const MuscleVisualLoading(
+    this.period, {
+    this.mode = MuscleMapMode.volume,
+    this.previousMuscleData,
+  });
 
   final TimePeriod period;
   final MuscleMapMode mode;
 
+  /// The figure that was on screen when this reload started, or `null` on
+  /// the very first load. Home keeps drawing it so a refresh, a post-sync
+  /// reload, or a period/mode switch never blanks the muscle map; the
+  /// spinner only shows when there is nothing to draw yet.
+  final Map<String, MuscleVisualData>? previousMuscleData;
+
   @override
-  List<Object?> get props => <Object?>[period, mode];
+  List<Object?> get props => <Object?>[period, mode, previousMuscleData];
 }
 
 class MuscleVisualLoaded extends MuscleVisualState {
@@ -172,6 +182,15 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
   /// unreachable in practice.
   Future<String> _resolveUserId() => _userIdResolver.resolve();
 
+  /// The figure currently on screen, carried into the next
+  /// [MuscleVisualLoading] so a reload never blanks the muscle map.
+  Map<String, MuscleVisualData>? get _visibleMuscleData {
+    final MuscleVisualState current = state;
+    if (current is MuscleVisualLoaded) return current.muscleData;
+    if (current is MuscleVisualLoading) return current.previousMuscleData;
+    return null;
+  }
+
   Future<void> _onLoadMuscleVisuals(
     LoadMuscleVisualsEvent event,
     Emitter<MuscleVisualState> emit,
@@ -194,7 +213,13 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
       return;
     }
 
-    emit(MuscleVisualLoading(event.period, mode: _currentMode));
+    emit(
+      MuscleVisualLoading(
+        event.period,
+        mode: _currentMode,
+        previousMuscleData: _visibleMuscleData,
+      ),
+    );
 
     final result = await getMuscleVisualData(event.period);
 
@@ -255,7 +280,13 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
       return;
     }
 
-    emit(MuscleVisualLoading(event.newPeriod, mode: _currentMode));
+    emit(
+      MuscleVisualLoading(
+        event.newPeriod,
+        mode: _currentMode,
+        previousMuscleData: _visibleMuscleData,
+      ),
+    );
 
     final result = await getMuscleVisualData(event.newPeriod);
 
@@ -318,7 +349,13 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
       return;
     }
 
-    emit(MuscleVisualLoading(_currentPeriod, mode: _currentMode));
+    emit(
+      MuscleVisualLoading(
+        _currentPeriod,
+        mode: _currentMode,
+        previousMuscleData: _visibleMuscleData,
+      ),
+    );
 
     final result = await getMuscleVisualData(periodToFetch);
 
@@ -363,7 +400,13 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     _periodCache.remove(cacheKey);
     _cacheTimestamps.remove(cacheKey);
 
-    emit(MuscleVisualLoading(_currentPeriod, mode: _currentMode));
+    emit(
+      MuscleVisualLoading(
+        _currentPeriod,
+        mode: _currentMode,
+        previousMuscleData: _visibleMuscleData,
+      ),
+    );
 
     final result = await getMuscleVisualData(periodToRefresh);
 

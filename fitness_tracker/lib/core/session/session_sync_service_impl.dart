@@ -143,6 +143,25 @@ class SessionSyncServiceImpl implements SessionSyncService {
   }
 
   @override
+  Future<int> countUnsyncedChanges() async {
+    final List<int> counts = await Future.wait<int>(<Future<int>>[
+      workoutSetLocalDataSource.getPendingSyncSets().then(
+        (rows) => rows.length,
+      ),
+      mealLocalDataSource.getPendingSyncMeals().then((rows) => rows.length),
+      nutritionLogLocalDataSource.getPendingSyncLogs().then(
+        (rows) => rows.length,
+      ),
+      exerciseLocalDataSource.getPendingSyncExercises().then(
+        (rows) => rows.length,
+      ),
+      pendingSyncDeleteLocalDataSource.countAll(),
+    ]);
+
+    return counts.fold<int>(0, (int sum, int count) => sum + count);
+  }
+
+  @override
   Future<SessionSyncActionResult> signOut() async {
     // Capture the owner id now, before the session is cleared. A failed
     // lookup (no authenticated user in context) yields null and we skip
@@ -151,14 +170,15 @@ class SessionSyncServiceImpl implements SessionSyncService {
     final sessionResult = await appSessionRepository.getCurrentSession();
     final ownerId = sessionResult.fold((_) => null, (s) => s.user.id);
 
+    // gotrue removes its own session before the network call, so a failure
+    // here (offline, timeout) only means the refresh token wasn't revoked
+    // on the server. The user asked to sign out: finish it on the phone.
     try {
       await authRemoteDataSource.signOut();
     } catch (error) {
-      AppLogger.warning('Remote sign-out failed: $error', category: 'session');
-
-      return SessionSyncActionResult(
-        status: SessionSyncActionStatus.failed,
-        message: 'sign-out failed: $error',
+      AppLogger.warning(
+        'Remote sign-out failed; continuing with local sign-out: $error',
+        category: 'session',
       );
     }
 

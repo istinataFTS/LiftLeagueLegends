@@ -2,6 +2,8 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/app/app.dart';
 import 'package:fitness_tracker/core/constants/app_strings.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
+import 'package:fitness_tracker/core/time/clock.dart';
+import 'package:fitness_tracker/core/time/system_clock.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
 import 'package:fitness_tracker/domain/muscle_visual/muscle_visual_contract.dart';
@@ -14,6 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../integration/support/fake_clock.dart';
 
 class MockWorkoutBloc extends MockBloc<WorkoutEvent, WorkoutState>
     implements WorkoutBloc {}
@@ -116,6 +120,7 @@ void main() {
     required ExerciseState exerciseState,
     WorkoutState workoutState = const WorkoutLoaded([]),
     DateTime? initialDate,
+    Clock clock = const SystemClock(),
   }) {
     when(() => exerciseBloc.state).thenReturn(exerciseState);
     whenListen(
@@ -139,7 +144,9 @@ void main() {
           BlocProvider<ExerciseBloc>.value(value: exerciseBloc),
         ],
         child: SettingsScope(
-          child: Scaffold(body: LogExerciseTab(initialDate: initialDate)),
+          child: Scaffold(
+            body: LogExerciseTab(initialDate: initialDate, clock: clock),
+          ),
         ),
       ),
     );
@@ -151,6 +158,36 @@ void main() {
     await tester.tap(find.text('Bench Press').last);
     await tester.pumpAndSettle();
   }
+
+  /// Bench Press, 1 rep at 2.5 kg, ready to log.
+  Future<void> enterBenchSet(WidgetTester tester) async {
+    await selectBenchPress(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('exerciseRepsStepper')),
+        matching: find.text('+'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('exerciseWeightStepper')),
+        matching: find.text('+'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapLogSet(WidgetTester tester) async {
+    await tester.tap(find.text(AppStrings.logSetButton.toUpperCase()));
+    await tester.pump();
+  }
+
+  Matcher addedSetOnDay(DateTime day) => isA<AddWorkoutSetEvent>().having(
+    (AddWorkoutSetEvent e) => DateUtils.dateOnly(e.workoutSet.date),
+    'day',
+    day,
+  );
 
   group('LogExerciseTab', () {
     testWidgets('shows loading state while exercises load', (tester) async {
@@ -184,6 +221,31 @@ void main() {
       await tester.pump();
 
       verify(() => exerciseBloc.add(LoadExercisesEvent())).called(1);
+    });
+
+    testWidgets('a Library reload in flight keeps the picker', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(exerciseState: ExerciseLoading(exercises: exercises)),
+      );
+      await tester.pump();
+
+      expect(find.text(AppStrings.selectExercise), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a Library save result keeps the picker', (tester) async {
+      await tester.pumpWidget(
+        buildSubject(
+          exerciseState: ExerciseOperationSuccess(
+            'Exercise added successfully',
+            exercises: exercises,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.selectExercise), findsOneWidget);
+      expect(find.text(AppStrings.noExercisesAvailable), findsNothing);
     });
 
     testWidgets('selecting an exercise dispatches insight event', (
@@ -253,6 +315,99 @@ void main() {
           ),
         ),
       ).called(1);
+
+      // The tap starts the log cooldown; let it run out so no timer
+      // outlives the test.
+      await tester.pump(const Duration(milliseconds: 1300));
+    });
+
+    // The shell builds this page ahead of time and keeps it alive, so it can
+    // open before midnight and log after it.
+    testWidgets('a set logged after midnight goes to the new day', (
+      tester,
+    ) async {
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 4, 23, 59));
+      await tester.pumpWidget(
+        buildSubject(exerciseState: ExercisesLoaded(exercises), clock: clock),
+      );
+      await tester.pumpAndSettle();
+      await enterBenchSet(tester);
+
+      clock.setTo(DateTime(2026, 12, 5, 0, 5));
+      await tapLogSet(tester);
+
+      verify(
+        () => workoutBloc.add(any(that: addedSetOnDay(DateTime(2026, 12, 5)))),
+      ).called(1);
+      await tester.pump(const Duration(milliseconds: 1300));
+    });
+
+    testWidgets('a set logged for a chosen day stays on that day', (
+      tester,
+    ) async {
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 5, 0, 5));
+      await tester.pumpWidget(
+        buildSubject(
+          exerciseState: ExercisesLoaded(exercises),
+          initialDate: DateTime(2026, 12, 2),
+          clock: clock,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await enterBenchSet(tester);
+
+      await tapLogSet(tester);
+
+      verify(
+        () => workoutBloc.add(any(that: addedSetOnDay(DateTime(2026, 12, 2)))),
+      ).called(1);
+      await tester.pump(const Duration(milliseconds: 1300));
+    });
+
+    testWidgets('a second tap within the cooldown does not log twice', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(exerciseState: ExercisesLoaded(exercises)),
+      );
+      await tester.pumpAndSettle();
+
+      await selectBenchPress(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('exerciseRepsStepper')),
+          matching: find.text('+'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('exerciseWeightStepper')),
+          matching: find.text('+'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder logButton = find.text(AppStrings.logSetButton.toUpperCase());
+      await tester.tap(logButton);
+      await tester.pump();
+      await tester.tap(logButton, warnIfMissed: false);
+      await tester.pump();
+
+      verify(
+        () => workoutBloc.add(any(that: isA<AddWorkoutSetEvent>())),
+      ).called(1);
+
+      // Once the cooldown has run out, the next tap logs again.
+      await tester.pump(const Duration(milliseconds: 1300));
+      await tester.tap(logButton);
+      await tester.pump();
+
+      verify(
+        () => workoutBloc.add(any(that: isA<AddWorkoutSetEvent>())),
+      ).called(1);
+
+      await tester.pump(const Duration(milliseconds: 1300));
     });
 
     testWidgets('renders the PR badge and nothing else from insight; count is '

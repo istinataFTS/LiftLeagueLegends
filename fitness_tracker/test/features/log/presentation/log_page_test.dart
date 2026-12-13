@@ -5,21 +5,63 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  /// The date each tab was handed, newest last.
+  final List<DateTime?> handedDates = <DateTime?>[];
+
+  setUp(handedDates.clear);
+
   Widget buildSubject({int initialIndex = 0, DateTime? initialDate}) {
+    Widget tab(String label, DateTime? date) {
+      handedDates.add(date);
+      return Center(child: Text(label));
+    }
+
     return AppShell(
       home: LogPage(
         initialIndex: initialIndex,
         initialDate: initialDate,
-        exerciseTabBuilder: (_) =>
-            const Center(child: Text('exercise-tab-content')),
-        mealTabBuilder: (_) => const Center(child: Text('meal-tab-content')),
-        macrosTabBuilder: (_) =>
-            const Center(child: Text('macros-tab-content')),
+        exerciseTabBuilder: (DateTime? date) =>
+            tab('exercise-tab-content', date),
+        mealTabBuilder: (DateTime? date) => tab('meal-tab-content', date),
+        macrosTabBuilder: (DateTime? date) => tab('macros-tab-content', date),
       ),
     );
   }
 
   group('LogPage', () {
+    // The shell keeps this page alive. Handing the tabs `DateTime.now()` from
+    // here pinned the day the page was last built, so after a night in
+    // memory the first entry of the morning went to yesterday. With no date
+    // the tabs read "today" when they use it.
+    testWidgets('the root page leaves every tab to read today itself', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MEAL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MACROS'));
+      await tester.pumpAndSettle();
+
+      expect(handedDates, isNotEmpty);
+      expect(handedDates, everyElement(isNull));
+    });
+
+    testWidgets('a page opened for a day hands that day to every tab', (
+      tester,
+    ) async {
+      final DateTime day = DateTime(2026, 12, 2);
+      await tester.pumpWidget(buildSubject(initialDate: day));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MEAL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MACROS'));
+      await tester.pumpAndSettle();
+
+      expect(handedDates, isNotEmpty);
+      expect(handedDates, everyElement(day));
+    });
+
     testWidgets('renders segmented tabs', (tester) async {
       await tester.pumpWidget(buildSubject());
       await tester.pumpAndSettle();

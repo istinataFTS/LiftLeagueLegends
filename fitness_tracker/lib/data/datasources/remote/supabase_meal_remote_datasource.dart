@@ -1,3 +1,4 @@
+import '../../../core/constants/app_constants.dart';
 import '../../../core/errors/sync_exceptions.dart';
 import '../../../core/utils/date_serialization.dart';
 import '../../../domain/entities/meal.dart';
@@ -153,7 +154,7 @@ class SupabaseMealRemoteDataSource implements MealRemoteDataSource {
       final dynamic data = await query.order('updated_at', ascending: false);
       final rows = _asMapList(data);
       return rows.map(_mapRowToEntity).toList();
-    });
+    }, timeout: AppConstants.remoteBulkRequestTimeout);
   }
 
   Meal _mapRowToEntity(Map<String, dynamic> row) {

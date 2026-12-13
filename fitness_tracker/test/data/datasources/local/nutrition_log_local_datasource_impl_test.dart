@@ -742,5 +742,70 @@ void main() {
         expect(logs.map((l) => l.id).toList(), contains('late-log'));
       },
     );
+
+    test(
+      'getLogsByDate includes a log in the last second of the day',
+      () async {
+        await dataSource.insertLog(
+          buildLog(
+            id: 'last-second',
+            loggedAt: DateTime(2026, 3, 22, 23, 59, 59, 500),
+          ),
+        );
+
+        final logs = await dataSource.getLogsByDate(DateTime(2026, 3, 22));
+
+        expect(logs.map((l) => l.id).toList(), contains('last-second'));
+      },
+    );
+
+    test(
+      'getLogsByDateRange includes a log in the last second of the end day',
+      () async {
+        await dataSource.insertLog(
+          buildLog(
+            id: 'last-second-range',
+            loggedAt: DateTime(2026, 3, 22, 23, 59, 59, 500),
+          ),
+        );
+
+        final logs = await dataSource.getLogsByDateRange(
+          DateTime(2026, 3, 1),
+          DateTime(2026, 3, 22),
+        );
+
+        expect(logs.map((l) => l.id).toList(), contains('last-second-range'));
+      },
+    );
+
+    test('getDailyMacros counts a log in the last second of the day', () async {
+      await dataSource.insertLog(
+        buildLog(
+          id: 'last-second-macros',
+          loggedAt: DateTime(2026, 3, 22, 23, 59, 59, 500),
+        ),
+      );
+
+      final macros = await dataSource.getDailyMacros(DateTime(2026, 3, 22));
+
+      expect(macros['logsCount'], 1);
+      expect(macros['totalCalories'], 310);
+    });
+
+    test(
+      'deleteLogsByDate removes a log in the last second of the day',
+      () async {
+        await dataSource.insertLog(
+          buildLog(
+            id: 'last-second-delete',
+            loggedAt: DateTime(2026, 3, 22, 23, 59, 59, 500),
+          ),
+        );
+
+        await dataSource.deleteLogsByDate(DateTime(2026, 3, 22));
+
+        expect(await dataSource.getAllLogs(), isEmpty);
+      },
+    );
   });
 }

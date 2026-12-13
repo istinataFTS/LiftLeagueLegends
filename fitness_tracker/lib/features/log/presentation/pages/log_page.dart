@@ -7,10 +7,14 @@ import '../widgets/log_exercise_tab.dart';
 import '../widgets/log_macros_tab.dart';
 import '../widgets/log_meal_tab.dart';
 
-typedef LogTabBuilder = Widget Function(DateTime initialDate);
+typedef LogTabBuilder = Widget Function(DateTime? initialDate);
 
 class LogPage extends StatefulWidget {
   final int initialIndex;
+
+  /// The day every tab logs to. Null — the shell's Log tab — leaves each tab
+  /// to read "today" when it uses it: the shell keeps this page alive, and a
+  /// date fixed here at build time was still yesterday the next morning.
   final DateTime? initialDate;
   final LogTabBuilder? exerciseTabBuilder;
   final LogTabBuilder? mealTabBuilder;
@@ -34,8 +38,6 @@ class _LogPageState extends State<LogPage> {
   static const int _maxTabIndex = 2;
 
   late int _selectedIndex;
-
-  DateTime get _effectiveInitialDate => widget.initialDate ?? DateTime.now();
 
   @override
   void initState() {
@@ -79,7 +81,17 @@ class _LogPageState extends State<LogPage> {
                 ],
               ),
             ),
-            Expanded(child: _buildContent()),
+            Expanded(
+              // Each tab docks its own action bar (or keypad) at the bottom,
+              // standing on the shell's bottom bar. Hiding the shell's bar
+              // would leave that dock stranded above an empty strip, so this
+              // page's vertical scrolling is kept from it.
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (ScrollNotification notification) =>
+                    notification.metrics.axis == Axis.vertical,
+                child: _buildContent(),
+              ),
+            ),
           ],
         ),
       ),
@@ -100,17 +112,17 @@ class _LogPageState extends State<LogPage> {
   }
 
   Widget _buildExerciseTab() {
-    return widget.exerciseTabBuilder?.call(_effectiveInitialDate) ??
-        LogExerciseTab(initialDate: _effectiveInitialDate);
+    return widget.exerciseTabBuilder?.call(widget.initialDate) ??
+        LogExerciseTab(initialDate: widget.initialDate);
   }
 
   Widget _buildMealTab() {
-    return widget.mealTabBuilder?.call(_effectiveInitialDate) ??
-        LogMealTab(initialDate: _effectiveInitialDate);
+    return widget.mealTabBuilder?.call(widget.initialDate) ??
+        LogMealTab(initialDate: widget.initialDate);
   }
 
   Widget _buildMacrosTab() {
-    return widget.macrosTabBuilder?.call(_effectiveInitialDate) ??
-        LogMacrosTab(initialDate: _effectiveInitialDate);
+    return widget.macrosTabBuilder?.call(widget.initialDate) ??
+        LogMacrosTab(initialDate: widget.initialDate);
   }
 }

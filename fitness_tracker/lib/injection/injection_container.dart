@@ -191,6 +191,7 @@ void _registerAppComposition(GetIt sl) {
       initialCloudMigrationCoordinator: sl(),
       features: sl(),
       postSyncHooks: sl<List<PostSyncHook>>(),
+      clock: sl(),
     ),
   );
 

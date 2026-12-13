@@ -18,6 +18,7 @@ abstract final class AppRoutes {
 
   /// Sign-in form. Returns `bool` via `Navigator.pop(context, true|false)`
   /// — `true` indicates a successful sign-in. Callers should treat any
-  /// other value (including `null`) as "user cancelled".
+  /// other value (including `null`) as "user cancelled". Pass the account
+  /// email as `arguments` to lock the email field for a re-sign-in.
   static const String signIn = '/auth/sign-in';
 }

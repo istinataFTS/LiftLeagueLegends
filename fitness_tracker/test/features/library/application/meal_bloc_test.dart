@@ -288,4 +288,72 @@ void main() {
       );
     });
   });
+
+  group('RefreshMealsEvent', () {
+    final Meal rice = Meal(
+      id: 'meal-2',
+      name: 'Rice',
+      servingSizeGrams: 100,
+      carbsPer100g: 28,
+      proteinPer100g: 3,
+      fatPer100g: 0.3,
+      caloriesPer100g: 130,
+      createdAt: DateTime(2026),
+    );
+
+    blocTest<MealBloc, MealState>(
+      'emits only the new list (no MealLoading) once a list is shown',
+      build: buildBloc,
+      seed: () => MealsLoaded([_meal]),
+      setUp: () {
+        when(() => mockGetAll()).thenAnswer((_) async => Right([_meal, rice]));
+      },
+      act: (bloc) => bloc.add(const RefreshMealsEvent()),
+      expect: () => [
+        MealsLoaded([_meal, rice]),
+      ],
+    );
+
+    blocTest<MealBloc, MealState>(
+      'keeps the shown list when the read fails',
+      build: buildBloc,
+      seed: () => MealsLoaded([_meal]),
+      setUp: () {
+        when(
+          () => mockGetAll(),
+        ).thenAnswer((_) async => const Left(_dbFailure));
+      },
+      act: (bloc) => bloc.add(const RefreshMealsEvent()),
+      expect: () => <MealState>[],
+    );
+
+    blocTest<MealBloc, MealState>(
+      'does nothing before the first load',
+      build: buildBloc,
+      act: (bloc) => bloc.add(const RefreshMealsEvent()),
+      expect: () => <MealState>[],
+      verify: (_) => verifyNever(() => mockGetAll()),
+    );
+
+    blocTest<MealBloc, MealState>(
+      'does nothing while a load is in flight',
+      build: buildBloc,
+      seed: () => MealLoading(),
+      act: (bloc) => bloc.add(const RefreshMealsEvent()),
+      expect: () => <MealState>[],
+      verify: (_) => verifyNever(() => mockGetAll()),
+    );
+
+    blocTest<MealBloc, MealState>(
+      'never seeds defaults, even when the refreshed list is empty',
+      build: buildBloc,
+      seed: () => MealsLoaded([_meal]),
+      setUp: () {
+        when(() => mockGetAll()).thenAnswer((_) async => const Right(<Meal>[]));
+      },
+      act: (bloc) => bloc.add(const RefreshMealsEvent()),
+      expect: () => [const MealsLoaded(<Meal>[])],
+      verify: (_) => verifyNever(() => mockEnsureDefaults()),
+    );
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/logging/app_logger.dart';
 import '../../../domain/entities/meal.dart';
 import '../../../domain/usecases/meals/add_meal.dart';
 import '../../../domain/usecases/meals/delete_meal.dart';
@@ -18,6 +19,14 @@ abstract class MealEvent extends Equatable {
 }
 
 class LoadMealsEvent extends MealEvent {}
+
+/// Re-reads the meal list without a loading state, so the list stays on
+/// screen. Dispatched by the app's sync-completion listener after a sync.
+/// Ignored until a first load has run and while a load is in flight; a
+/// failed read keeps what is shown. Never seeds the default meals.
+class RefreshMealsEvent extends MealEvent {
+  const RefreshMealsEvent();
+}
 
 class LoadMealByIdEvent extends MealEvent {
   const LoadMealByIdEvent(this.id);
@@ -122,6 +131,7 @@ class MealBloc extends Bloc<MealEvent, MealState> {
     required this.ensureDefaultMeals,
   }) : super(MealInitial()) {
     on<LoadMealsEvent>(_onLoadMeals);
+    on<RefreshMealsEvent>(_onRefreshMeals);
     on<LoadMealByIdEvent>(_onLoadMealById);
     on<LoadMealByNameEvent>(_onLoadMealByName);
     on<AddMealEvent>(_onAddMeal);
@@ -165,6 +175,25 @@ class MealBloc extends Bloc<MealEvent, MealState> {
 
       emit(MealsLoaded(meals));
     });
+  }
+
+  Future<void> _onRefreshMeals(
+    RefreshMealsEvent event,
+    Emitter<MealState> emit,
+  ) async {
+    if (state is MealInitial || state is MealLoading) {
+      return;
+    }
+
+    final result = await getAllMeals();
+    result.fold(
+      (failure) => AppLogger.warning(
+        'RefreshMealsEvent failed — ${failure.message}; '
+        'keeping the list on screen',
+        category: 'meal_bloc',
+      ),
+      (meals) => emit(MealsLoaded(meals)),
+    );
   }
 
   Future<void> _onLoadMealById(

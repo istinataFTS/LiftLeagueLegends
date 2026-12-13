@@ -6,6 +6,7 @@ import '../../core/errors/repository_guard.dart';
 import '../../core/errors/sync_exceptions.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/sync/local_remote_merge.dart';
+import '../../core/utils/calendar_day.dart';
 import '../../domain/entities/nutrition_log.dart';
 import '../../domain/repositories/nutrition_log_repository.dart';
 import '../datasources/local/nutrition_log_local_datasource.dart';
@@ -168,7 +169,7 @@ class NutritionLogRepositoryImpl implements NutritionLogRepository {
         return localDataSource.getLogsByDate(date);
       }
       final startOfDay = DateTime(date.year, date.month, date.day);
-      final endOfDay = DateTime(date.year, date.month, date.day, 23, 59, 59);
+      final endOfDay = CalendarDay.endOfDay(date);
       final local = await localDataSource.getLogsByDate(date);
       final remote = await _tryRemoteFetch(
         () => remoteDataSource.fetchByDateRange(

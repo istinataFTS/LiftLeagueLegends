@@ -2,6 +2,8 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/app/app.dart';
 import 'package:fitness_tracker/core/constants/app_strings.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
+import 'package:fitness_tracker/core/time/clock.dart';
+import 'package:fitness_tracker/core/time/system_clock.dart';
 import 'package:fitness_tracker/domain/entities/nutrition_log.dart';
 import 'package:fitness_tracker/features/log/log.dart';
 import 'package:fitness_tracker/features/log/presentation/widgets/shared/log_stepper_field.dart';
@@ -11,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../integration/support/fake_clock.dart';
 
 class MockNutritionLogBloc
     extends MockBloc<NutritionLogEvent, NutritionLogState>
@@ -22,6 +26,7 @@ class FakeNutritionLogState extends Fake implements NutritionLogState {}
 
 void main() {
   late MockNutritionLogBloc nutritionBloc;
+  late VoidCallback rebuildPage;
 
   setUpAll(() {
     registerFallbackValue(FakeNutritionLogEvent());
@@ -48,6 +53,7 @@ void main() {
     NutritionLogState? blocState,
     DateTime? initialDate,
     MediaQueryData? mediaQuery,
+    Clock clock = const SystemClock(),
   }) {
     final NutritionLogState seed = blocState ?? NutritionLogInitial();
     when(() => nutritionBloc.state).thenReturn(seed);
@@ -57,7 +63,16 @@ void main() {
       initialState: seed,
     );
 
-    Widget child = Scaffold(body: LogMacrosTab(initialDate: initialDate));
+    // Rebuilding this, as the Log page does on a segment tap, hands the tab
+    // a new widget.
+    Widget child = StatefulBuilder(
+      builder: (BuildContext context, StateSetter setState) {
+        rebuildPage = () => setState(() {});
+        return Scaffold(
+          body: LogMacrosTab(initialDate: initialDate, clock: clock),
+        );
+      },
+    );
 
     if (mediaQuery != null) {
       child = MediaQuery(data: mediaQuery, child: child);
@@ -179,6 +194,66 @@ void main() {
         expect(find.text('20'), findsOneWidget); // kcal hero number.
       },
     );
+
+    // The shell builds this page ahead of time and keeps it alive, so it can
+    // open before midnight and log after it.
+    // Kept alive across midnight: rebuilt by its page, the tab asks the log
+    // to catch up to today, without waiting for a sync.
+    testWidgets('rebuilt by its page, it asks the log to catch up to today', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+
+      rebuildPage();
+      await tester.pump();
+
+      verify(() => nutritionBloc.add(const CatchUpToTodayEvent())).called(1);
+    });
+
+    testWidgets('a tab opened for a set day never asks to catch up', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject(initialDate: DateTime(2026, 12, 2)));
+      await tester.pumpAndSettle();
+
+      rebuildPage();
+      await tester.pump();
+
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+    });
+
+    testWidgets('an entry logged after midnight goes to the new day', (
+      tester,
+    ) async {
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 4, 23, 59));
+      await tester.pumpWidget(buildSubject(clock: clock));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('macrosStepper-Protein')),
+          matching: find.text('+'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      clock.setTo(DateTime(2026, 12, 5, 0, 5));
+      await tester.tap(find.text(AppStrings.logMacrosButton.toUpperCase()));
+      await tester.pump();
+
+      verify(
+        () => nutritionBloc.add(
+          any(
+            that: isA<AddNutritionLogEvent>().having(
+              (AddNutritionLogEvent e) => e.log.loggedAt,
+              'loggedAt',
+              DateTime(2026, 12, 5, 0, 5),
+            ),
+          ),
+        ),
+      ).called(1);
+    });
 
     testWidgets(
       'Log macros dispatches AddNutritionLogEvent with entered macros',

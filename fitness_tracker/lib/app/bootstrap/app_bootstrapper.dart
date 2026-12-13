@@ -169,7 +169,7 @@ class AppBootstrapper {
         'Connectivity restored — triggering sync',
         category: 'sync',
       );
-      unawaited(syncOrchestrator.run(SyncTrigger.appResume));
+      unawaited(syncOrchestrator.run(SyncTrigger.connectivityRestored));
     });
   }
 

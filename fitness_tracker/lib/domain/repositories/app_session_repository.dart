@@ -9,6 +9,11 @@ import '../entities/initial_cloud_migration_state.dart';
 abstract class AppSessionRepository {
   Future<Either<Failure, AppSession>> getCurrentSession();
 
+  /// Fires whenever the server login changes (sign-in, sign-out, a lost or
+  /// refreshed token). Listeners re-read [getCurrentSession]; a lost login
+  /// shows up there as [AppSession.needsReauthentication].
+  Stream<void> watchSessionChanges();
+
   Future<Either<Failure, void>> startAuthenticatedSession(
     AppUser user, {
     bool requiresInitialCloudMigration = true,

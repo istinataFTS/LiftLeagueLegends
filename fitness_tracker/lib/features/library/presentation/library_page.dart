@@ -54,9 +54,17 @@ class _LibraryPageState extends State<LibraryPage> {
 
   int _selectedTab = 0;
 
+  /// Meals is built the first time it is opened, not with the page: building
+  /// both tabs up front doubled the work of the first frame Library shows.
+  /// Once built, the stack keeps it, search text and filters included.
+  bool _mealsOpened = false;
+
   void _selectTab(int index) {
     if (_selectedTab == index) return;
-    setState(() => _selectedTab = index);
+    setState(() {
+      _selectedTab = index;
+      if (index == 1) _mealsOpened = true;
+    });
   }
 
   /// The title and the pinned strip, in the order both tabs stack them.
@@ -108,11 +116,14 @@ class _LibraryPageState extends State<LibraryPage> {
                   ? headerSlivers
                   : const <Widget>[],
             ),
-            MealsTab(
-              headerSlivers: _selectedTab == 1
-                  ? headerSlivers
-                  : const <Widget>[],
-            ),
+            if (_mealsOpened)
+              MealsTab(
+                headerSlivers: _selectedTab == 1
+                    ? headerSlivers
+                    : const <Widget>[],
+              )
+            else
+              const SizedBox.shrink(),
           ],
         ),
       ),

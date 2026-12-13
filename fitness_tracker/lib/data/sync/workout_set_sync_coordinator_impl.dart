@@ -43,6 +43,9 @@ class WorkoutSetSyncCoordinatorImpl
   EntitySyncMetadata getSyncMetadata(WorkoutSet entity) => entity.syncMetadata;
 
   @override
+  DateTime getUpdatedAt(WorkoutSet entity) => entity.updatedAt;
+
+  @override
   WorkoutSet buildAddedLocalEntity(WorkoutSet entity, DateTime now) {
     return entity.copyWith(
       updatedAt: now,

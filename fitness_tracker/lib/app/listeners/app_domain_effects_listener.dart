@@ -37,9 +37,11 @@ class _AppDomainEffectsListenerState extends State<AppDomainEffectsListener> {
       }
 
       if (effect is WorkoutLoggedEffect) {
+        // No RefreshWeeklySetsEvent: WorkoutBloc reloads the week itself
+        // before it emits WorkoutLoggedEffect, so a second reload would
+        // only repeat the same query and insight work.
         context.read<HomeBloc>().add(RefreshHomeDataEvent());
         context.read<HistoryBloc>().add(const RefreshCurrentMonthEvent());
-        context.read<WorkoutBloc>().add(const RefreshWeeklySetsEvent());
         context.read<MuscleVisualBloc>().add(const RefreshVisualsEvent());
       }
     });

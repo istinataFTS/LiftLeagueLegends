@@ -14,10 +14,12 @@ void main() {
 
   AppSession authenticatedSession({
     bool requiresInitialCloudMigration = false,
+    bool needsReauthentication = false,
   }) {
     return AppSession(
       user: const AppUser(id: 'user-1', email: 'user@test.com'),
       requiresInitialCloudMigration: requiresInitialCloudMigration,
+      needsReauthentication: needsReauthentication,
     );
   }
 
@@ -114,6 +116,33 @@ void main() {
     expect(result.isAllowed, isTrue);
     expect(result.reason, 'remote sync allowed');
   });
+
+  test(
+    'denies with "sign in again to sync" when the session needs re-authentication, before probing the network',
+    () async {
+      final availability = RemoteSyncAvailability(
+        runtimePolicy: const RemoteSyncRuntimePolicy(
+          isSupabaseEnabled: true,
+          supabaseUrl: 'https://example.supabase.co',
+          supabaseAnonKey: 'anon-key',
+        ),
+        networkStatusService: networkStatusService,
+      );
+
+      final result = await availability.evaluate(
+        session: authenticatedSession(needsReauthentication: true),
+        trigger: SyncTrigger.appLaunch,
+      );
+
+      expect(result.isAllowed, isFalse);
+      expect(result.reason, 'sign in again to sync');
+      expect(
+        result.reason,
+        RemoteSyncAvailability.reauthenticationRequiredReason,
+      );
+      verifyNever(() => networkStatusService.isNetworkAvailable());
+    },
+  );
 
   group('RemoteSyncRuntimePolicy.isRemoteSyncConfigured', () {
     test('returns false when Supabase is disabled', () {

@@ -4,6 +4,8 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/auth/auth_session_service.dart';
+import '../../../core/errors/failures.dart';
+import '../../../core/errors/sync_failures.dart';
 import '../../../core/session/session_sync_service.dart';
 import '../../../core/validation/username_validator.dart';
 import '../../../domain/entities/app_session.dart';
@@ -92,17 +94,36 @@ class ProfileCubit extends Cubit<ProfileState> {
       if (isClosed) return;
       unawaited(loadProfile());
     });
+
+    // A server-login change (gotrue dropped the session, a token refresh,
+    // a re-sign-in) can flip AppSession.needsReauthentication. Re-read the
+    // phone's session so the "Sign in again to sync" banner appears or
+    // disappears without a restart. Ignored while signOut() runs: the
+    // user's own sign-out also emits gotrue `signedOut`, and signOut()
+    // settles the final state itself.
+    _sessionChangesSub = _repository.watchSessionChanges().listen((_) {
+      if (isClosed || _isSigningOut) return;
+      unawaited(_reloadSession());
+    });
   }
+
+  /// Shown when a profile edit can't reach the server. Profile editing is
+  /// online-only; everything else works offline.
+  static const String offlineEditMessage =
+      "You're offline — connect to edit your profile.";
 
   final AppSessionRepository _repository;
   final SessionSyncService _sessionSyncService;
   final AuthSessionService _authSessionService;
   final UserProfileRepository _userProfileRepository;
   late final StreamSubscription<void> _onSessionEstablishedSub;
+  late final StreamSubscription<void> _sessionChangesSub;
+  bool _isSigningOut = false;
 
   @override
   Future<void> close() async {
     await _onSessionEstablishedSub.cancel();
+    await _sessionChangesSub.cancel();
     return super.close();
   }
 
@@ -123,63 +144,42 @@ class ProfileCubit extends Cubit<ProfileState> {
 
     final refreshResult = await _sessionSyncService.runManualRefresh();
     final sessionResult = await _repository.getCurrentSession();
+    if (isClosed) return;
 
-    await sessionResult.fold(
-      (failure) async {
-        emit(
-          state.copyWith(
-            clearSession: true,
-            isLoading: false,
-            hasLoaded: true,
-            clearUserProfile: true,
-            errorMessage: _combineMessages(
-              primary: refreshResult.isSuccess ? null : refreshResult.message,
-              fallback: failure.message,
-            ),
-          ),
-        );
-      },
-      (session) async {
-        final userProfile = await _fetchUserProfile(session);
+    final String? refreshError = refreshResult.isSuccess
+        ? null
+        : refreshResult.message;
 
-        emit(
-          state.copyWith(
-            session: session,
-            userProfile: userProfile,
-            isLoading: false,
-            hasLoaded: true,
-            errorMessage: refreshResult.isSuccess
-                ? null
-                : refreshResult.message,
-            clearErrorMessage: refreshResult.isSuccess,
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> signOut() async {
-    emit(state.copyWith(isLoading: true, clearErrorMessage: true));
-
-    final signOutResult = await _authSessionService.signOut();
-    final sessionResult = await _repository.getCurrentSession();
-
-    sessionResult.fold(
+    final AppSession? session = sessionResult.fold<AppSession?>(
       (failure) {
-        emit(
-          state.copyWith(
-            clearSession: true,
-            isLoading: false,
-            hasLoaded: true,
-            clearUserProfile: true,
-            errorMessage: signOutResult.isSuccess
-                ? failure.message
-                : _combineMessages(
-                    primary: signOutResult.message,
-                    fallback: failure.message,
-                  ),
-          ),
-        );
+        if (failure is SessionLookupFailure) {
+          // Neither the server nor the phone has a user: signed out.
+          emit(
+            state.copyWith(
+              clearSession: true,
+              isLoading: false,
+              hasLoaded: true,
+              clearUserProfile: true,
+              errorMessage: _combineMessages(
+                primary: refreshError,
+                fallback: failure.message,
+              ),
+            ),
+          );
+        } else {
+          // A failed local read is not a sign-out. Keep what is on screen.
+          emit(
+            state.copyWith(
+              isLoading: false,
+              hasLoaded: true,
+              errorMessage: _combineMessages(
+                primary: refreshError,
+                fallback: failure.message,
+              ),
+            ),
+          );
+        }
+        return null;
       },
       (session) {
         emit(
@@ -187,25 +187,86 @@ class ProfileCubit extends Cubit<ProfileState> {
             session: session,
             isLoading: false,
             hasLoaded: true,
-            clearUserProfile: true,
-            errorMessage: signOutResult.isSuccess
-                ? null
-                : signOutResult.message,
+            clearUserProfile: state.session?.user.id != session.user.id,
+            errorMessage: refreshError,
+            clearErrorMessage: refreshError == null,
           ),
         );
+        return session;
       },
     );
+
+    if (session != null) {
+      await _loadUserProfile(session.user.id);
+    }
   }
+
+  Future<void> signOut() async {
+    _isSigningOut = true;
+    try {
+      emit(state.copyWith(isLoading: true, clearErrorMessage: true));
+
+      final signOutResult = await _authSessionService.signOut();
+      final sessionResult = await _repository.getCurrentSession();
+      if (isClosed) return;
+
+      sessionResult.fold(
+        (failure) {
+          emit(
+            state.copyWith(
+              clearSession: true,
+              isLoading: false,
+              hasLoaded: true,
+              clearUserProfile: true,
+              errorMessage: signOutResult.isSuccess
+                  ? failure.message
+                  : _combineMessages(
+                      primary: signOutResult.message,
+                      fallback: failure.message,
+                    ),
+            ),
+          );
+        },
+        (session) {
+          emit(
+            state.copyWith(
+              session: session,
+              isLoading: false,
+              hasLoaded: true,
+              clearUserProfile: true,
+              errorMessage: signOutResult.isSuccess
+                  ? null
+                  : signOutResult.message,
+            ),
+          );
+        },
+      );
+    } finally {
+      _isSigningOut = false;
+    }
+  }
+
+  /// How many local changes haven't reached the server. The profile page
+  /// asks before signing out when this is above zero, because sign-out
+  /// deletes them.
+  Future<int> countUnsyncedChanges() =>
+      _sessionSyncService.countUnsyncedChanges();
 
   /// Saves [updated] to the remote and refreshes the in-state profile on success.
   Future<void> updateProfile(UserProfile updated) async {
     emit(state.copyWith(isLoading: true, clearErrorMessage: true));
 
     final result = await _userProfileRepository.upsertProfile(updated);
+    if (isClosed) return;
 
     result.fold(
       (failure) {
-        emit(state.copyWith(isLoading: false, errorMessage: failure.message));
+        emit(
+          state.copyWith(
+            isLoading: false,
+            errorMessage: _editFailureMessage(failure),
+          ),
+        );
       },
       (profile) {
         emit(
@@ -253,10 +314,16 @@ class ProfileCubit extends Cubit<ProfileState> {
     final result = await _userProfileRepository.upsertProfile(
       profile.copyWith(username: username, updatedAt: DateTime.now()),
     );
+    if (isClosed) return false;
 
     return result.fold(
       (failure) {
-        emit(state.copyWith(isLoading: false, errorMessage: failure.message));
+        emit(
+          state.copyWith(
+            isLoading: false,
+            errorMessage: _editFailureMessage(failure),
+          ),
+        );
         return false;
       },
       (updated) {
@@ -284,13 +351,17 @@ class ProfileCubit extends Cubit<ProfileState> {
   // Private helpers
   // ---------------------------------------------------------------------------
 
+  /// The phone's session is enough to open the app: `hasLoaded` goes true
+  /// as soon as the local lookup returns. The profile follows from the
+  /// phone copy, then the server, without holding up the splash.
   Future<void> _loadProfile() async {
     emit(state.copyWith(isLoading: true, clearErrorMessage: true));
 
     final sessionResult = await _repository.getCurrentSession();
+    if (isClosed) return;
 
-    await sessionResult.fold(
-      (failure) async {
+    final AppSession? session = sessionResult.fold<AppSession?>(
+      (failure) {
         emit(
           state.copyWith(
             clearSession: true,
@@ -300,27 +371,86 @@ class ProfileCubit extends Cubit<ProfileState> {
             errorMessage: failure.message,
           ),
         );
+        return null;
       },
-      (session) async {
-        final userProfile = await _fetchUserProfile(session);
-
+      (session) {
         emit(
           state.copyWith(
             session: session,
-            userProfile: userProfile,
             isLoading: false,
             hasLoaded: true,
             clearErrorMessage: true,
+            clearUserProfile: state.session?.user.id != session.user.id,
           ),
         );
+        return session;
       },
     );
+
+    if (session != null) {
+      await _loadUserProfile(session.user.id);
+    }
   }
 
-  Future<UserProfile?> _fetchUserProfile(AppSession session) async {
-    final result = await _userProfileRepository.getProfile(session.user.id);
-    return result.fold((_) => null, (profile) => profile);
+  /// Re-reads the phone's session after a server-login change. A failed
+  /// lookup is not acted on: only the user's own sign-out removes the
+  /// phone's session, and [signOut] handles that path.
+  Future<void> _reloadSession() async {
+    final sessionResult = await _repository.getCurrentSession();
+    if (isClosed || _isSigningOut) return;
+
+    final AppSession? session = sessionResult.fold<AppSession?>(
+      (_) => null,
+      (session) => session,
+    );
+    if (session == null) return;
+
+    final bool sameUser = state.session?.user.id == session.user.id;
+    emit(
+      state.copyWith(
+        session: session,
+        hasLoaded: true,
+        clearUserProfile: !sameUser,
+      ),
+    );
+
+    if (!sameUser) {
+      await _loadUserProfile(session.user.id);
+    }
   }
+
+  /// Loads the profile for [userId]: the phone copy first, then the
+  /// server. Each result is applied only while [userId] is still the
+  /// session user, so a late response can't resurrect a signed-out session
+  /// or show another account's profile.
+  Future<void> _loadUserProfile(String userId) async {
+    final cachedResult = await _userProfileRepository.getCachedProfile(userId);
+    final UserProfile? cached = cachedResult.fold<UserProfile?>(
+      (_) => null,
+      (profile) => profile,
+    );
+    if (cached != null && _isCurrentUser(userId)) {
+      emit(state.copyWith(userProfile: cached));
+    }
+
+    final remoteResult = await _userProfileRepository.getProfile(userId);
+    final UserProfile? remote = remoteResult.fold<UserProfile?>(
+      (_) => null,
+      (profile) => profile,
+    );
+    if (remote != null && _isCurrentUser(userId)) {
+      emit(state.copyWith(userProfile: remote));
+    }
+  }
+
+  bool _isCurrentUser(String userId) =>
+      !isClosed && state.session?.user.id == userId;
+
+  /// Profile edits go straight to the server. A network failure (no
+  /// connection, or the 10-second request limit) gets a plain offline
+  /// message instead of the transport error.
+  String _editFailureMessage(Failure failure) =>
+      failure is NetworkSyncFailure ? offlineEditMessage : failure.message;
 
   String _combineMessages({
     required String? primary,

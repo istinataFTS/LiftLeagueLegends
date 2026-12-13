@@ -16,6 +16,11 @@ abstract class UserProfileRepository {
   /// Inserts or updates the profile row for [profile.id].
   Future<Either<Failure, UserProfile>> upsertProfile(UserProfile profile);
 
+  /// The signed-in user's own profile as last fetched from the server and
+  /// kept on the phone. Returns `null` when nothing is cached or the cached
+  /// copy belongs to a different user. Never touches the network.
+  Future<Either<Failure, UserProfile?>> getCachedProfile(String userId);
+
   /// Returns profiles whose username contains [query] (case-insensitive).
   /// Results are limited to [limit] entries (default 20).
   Future<Either<Failure, List<UserProfileSummary>>> searchByUsername(

@@ -2,6 +2,8 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/app/app.dart';
 import 'package:fitness_tracker/core/constants/app_strings.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
+import 'package:fitness_tracker/core/time/clock.dart';
+import 'package:fitness_tracker/core/time/system_clock.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
 import 'package:fitness_tracker/domain/entities/nutrition_log.dart';
 import 'package:fitness_tracker/features/library/application/meal_bloc.dart';
@@ -12,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../integration/support/fake_clock.dart';
 
 class MockNutritionLogBloc
     extends MockBloc<NutritionLogEvent, NutritionLogState>
@@ -29,6 +33,7 @@ class FakeMealState extends Fake implements MealState {}
 
 void main() {
   late MockNutritionLogBloc nutritionBloc;
+  late VoidCallback rebuildPage;
   late MockMealBloc mealBloc;
 
   final List<Meal> meals = <Meal>[
@@ -83,6 +88,7 @@ void main() {
     required MealState mealState,
     NutritionLogState? nutritionState,
     DateTime? initialDate,
+    Clock clock = const SystemClock(),
   }) {
     when(() => mealBloc.state).thenReturn(mealState);
     whenListen(
@@ -106,12 +112,53 @@ void main() {
           BlocProvider<NutritionLogBloc>.value(value: nutritionBloc),
           BlocProvider<MealBloc>.value(value: mealBloc),
         ],
-        child: Scaffold(body: LogMealTab(initialDate: initialDate)),
+        // Rebuilding this, as the Log page does on a segment tap, hands the tab
+        // a new widget.
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            rebuildPage = () => setState(() {});
+            return Scaffold(
+              body: LogMealTab(initialDate: initialDate, clock: clock),
+            );
+          },
+        ),
       ),
     );
   }
 
   group('LogMealTab', () {
+    // Kept alive across midnight: rebuilt by its page, the tab asks the log
+    // to catch up to today, without waiting for a sync.
+    testWidgets('rebuilt by its page, it asks the log to catch up to today', (
+      tester,
+    ) async {
+      await tester.pumpWidget(buildSubject(mealState: MealsLoaded(meals)));
+      await tester.pumpAndSettle();
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+
+      rebuildPage();
+      await tester.pump();
+
+      verify(() => nutritionBloc.add(const CatchUpToTodayEvent())).called(1);
+    });
+
+    testWidgets('a tab opened for a set day never asks to catch up', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildSubject(
+          mealState: MealsLoaded(meals),
+          initialDate: DateTime(2026, 12, 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      rebuildPage();
+      await tester.pump();
+
+      verifyNever(() => nutritionBloc.add(const CatchUpToTodayEvent()));
+    });
+
     testWidgets(
       'select-meal bar shows the default prompt before any selection',
       (tester) async {
@@ -179,6 +226,38 @@ void main() {
       // Preview updates: 150g of chicken at 31g protein per 100g = 47g (round).
       expect(find.text('47g'), findsOneWidget);
       expect(find.text('per 150 g'), findsOneWidget);
+    });
+
+    // The shell builds this page ahead of time and keeps it alive, so it can
+    // open before midnight and log after it.
+    testWidgets('an entry logged after midnight goes to the new day', (
+      tester,
+    ) async {
+      final FakeClock clock = FakeClock(DateTime(2026, 12, 4, 23, 59));
+      await tester.pumpWidget(
+        buildSubject(mealState: MealsLoaded(meals), clock: clock),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select a food'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chicken Breast'));
+      await tester.pumpAndSettle();
+
+      clock.setTo(DateTime(2026, 12, 5, 0, 5));
+      await tester.tap(find.text(AppStrings.logMealButton.toUpperCase()));
+      await tester.pump();
+
+      verify(
+        () => nutritionBloc.add(
+          any(
+            that: isA<AddNutritionLogEvent>().having(
+              (AddNutritionLogEvent e) => e.log.loggedAt,
+              'loggedAt',
+              DateTime(2026, 12, 5, 0, 5),
+            ),
+          ),
+        ),
+      ).called(1);
     });
 
     testWidgets(

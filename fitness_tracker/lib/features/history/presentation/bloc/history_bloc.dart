@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/bloc/bloc_effects_mixin.dart';
+import '../../../../core/utils/calendar_day.dart';
 import '../../../../domain/entities/nutrition_log.dart';
 import '../../../../domain/entities/workout_set.dart';
 import '../../../../domain/usecases/nutrition_logs/delete_nutrition_log.dart';
@@ -55,7 +56,11 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState>
     LoadMonthSetsEvent event,
     Emitter<HistoryState> emit,
   ) async {
-    emit(const HistoryLoading());
+    // Only the first load shows the spinner. Changing month keeps the
+    // current month on screen until the new month is ready.
+    if (state is! HistoryLoaded) {
+      emit(const HistoryLoading());
+    }
 
     final HistoryLoaded? loaded = await _loadMonthData(event.month);
     if (loaded != null) {
@@ -173,16 +178,21 @@ class HistoryBloc extends Bloc<HistoryEvent, HistoryState>
 
   Future<HistoryLoaded?> _loadMonthData(DateTime month) async {
     final DateTime firstDay = DateTime(month.year, month.month, 1);
-    final DateTime lastDay = DateTime(month.year, month.month + 1, 0);
+    // Inclusive end: the last millisecond of the month's last day. Sets and
+    // logs carry full timestamps, so ending at that day's midnight dropped
+    // everything logged on it.
+    final DateTime monthEnd = CalendarDay.endOfDay(
+      DateTime(month.year, month.month + 1, 0),
+    );
 
     final dynamic setsResult = await getSetsByDateRange(
       startDate: firstDay,
-      endDate: lastDay,
+      endDate: monthEnd,
     );
 
     final dynamic nutritionResult = await getNutritionLogsByDateRange(
       startDate: firstDay,
-      endDate: lastDay,
+      endDate: monthEnd,
     );
 
     final Map<DateTime, List<WorkoutSet>>? groupedSets = setsResult

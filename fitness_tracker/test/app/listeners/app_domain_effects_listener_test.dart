@@ -131,33 +131,39 @@ void main() {
   }
 
   group('AppDomainEffectsListener', () {
-    testWidgets('reacts to WorkoutLoggedEffect by refreshing related blocs', (
-      tester,
-    ) async {
-      when(() => workoutBloc.effects).thenAnswer(
-        (_) => Stream<WorkoutUiEffect>.value(
-          const WorkoutLoggedEffect(
-            message: 'Set logged',
-            affectedMuscles: <String>['chest'],
+    testWidgets(
+      'reacts to WorkoutLoggedEffect by refreshing the other blocs, not WorkoutBloc',
+      (tester) async {
+        when(() => workoutBloc.effects).thenAnswer(
+          (_) => Stream<WorkoutUiEffect>.value(
+            const WorkoutLoggedEffect(
+              message: 'Set logged',
+              affectedMuscles: <String>['chest'],
+            ),
           ),
-        ),
-      );
-      when(
-        () => nutritionLogBloc.effects,
-      ).thenAnswer((_) => const Stream<NutritionLogUiEffect>.empty());
-      when(
-        () => historyBloc.effects,
-      ).thenAnswer((_) => const Stream<HistoryUiEffect>.empty());
+        );
+        when(
+          () => nutritionLogBloc.effects,
+        ).thenAnswer((_) => const Stream<NutritionLogUiEffect>.empty());
+        when(
+          () => historyBloc.effects,
+        ).thenAnswer((_) => const Stream<HistoryUiEffect>.empty());
 
-      await tester.pumpWidget(buildSubject());
-      await tester.pump();
-      await tester.pump();
+        await tester.pumpWidget(buildSubject());
+        await tester.pump();
+        await tester.pump();
 
-      verify(() => homeBloc.add(RefreshHomeDataEvent())).called(1);
-      verify(() => historyBloc.add(const RefreshCurrentMonthEvent())).called(1);
-      verify(() => workoutBloc.add(const RefreshWeeklySetsEvent())).called(1);
-      verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
-    });
+        verify(() => homeBloc.add(RefreshHomeDataEvent())).called(1);
+        verify(
+          () => historyBloc.add(const RefreshCurrentMonthEvent()),
+        ).called(1);
+        verify(
+          () => muscleVisualBloc.add(const RefreshVisualsEvent()),
+        ).called(1);
+        // WorkoutBloc reloads the week itself before it emits the effect.
+        verifyNever(() => workoutBloc.add(const RefreshWeeklySetsEvent()));
+      },
+    );
 
     testWidgets(
       'reacts to NutritionLogSuccessEffect by refreshing home and history',

@@ -100,4 +100,17 @@ class PendingSyncDeleteLocalDataSourceImpl
       throw CacheDatabaseException('Failed to clear pending sync deletes: $e');
     }
   }
+
+  @override
+  Future<int> countAll() async {
+    try {
+      final db = await databaseHelper.database;
+      final rows = await db.rawQuery(
+        'SELECT COUNT(*) FROM ${DatabaseTables.pendingSyncDeletes}',
+      );
+      return Sqflite.firstIntValue(rows) ?? 0;
+    } catch (e) {
+      throw CacheDatabaseException('Failed to count pending sync deletes: $e');
+    }
+  }
 }

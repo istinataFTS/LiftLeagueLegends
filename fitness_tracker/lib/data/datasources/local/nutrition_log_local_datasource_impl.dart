@@ -4,6 +4,7 @@ import '../../../core/constants/database_tables.dart';
 import '../../../core/errors/exceptions.dart';
 import '../../../core/enums/sync_status.dart';
 import '../../../core/sync/local_remote_merge.dart';
+import '../../../core/utils/calendar_day.dart';
 import '../../../core/utils/date_serialization.dart';
 import '../../models/nutrition_log_model.dart';
 import 'nutrition_log_local_datasource.dart';
@@ -47,7 +48,7 @@ class NutritionLogLocalDataSourceImpl extends UserScopedLocalDatasource
       final ownerId = await this.ownerId();
       final db = await databaseHelper.database;
       final startOfDay = DateTime(date.year, date.month, date.day);
-      final endOfDay = DateTime(date.year, date.month, date.day, 23, 59, 59);
+      final endOfDay = CalendarDay.endOfDay(date);
 
       final f = whereOwned(
         ownerId: ownerId,
@@ -83,14 +84,7 @@ class NutritionLogLocalDataSourceImpl extends UserScopedLocalDatasource
       final ownerId = await this.ownerId();
       final db = await databaseHelper.database;
       final start = DateTime(startDate.year, startDate.month, startDate.day);
-      final end = DateTime(
-        endDate.year,
-        endDate.month,
-        endDate.day,
-        23,
-        59,
-        59,
-      );
+      final end = CalendarDay.endOfDay(endDate);
 
       final f = whereOwned(
         ownerId: ownerId,
@@ -454,7 +448,7 @@ class NutritionLogLocalDataSourceImpl extends UserScopedLocalDatasource
     try {
       final db = await databaseHelper.database;
       final startOfDay = DateTime(date.year, date.month, date.day);
-      final endOfDay = DateTime(date.year, date.month, date.day, 23, 59, 59);
+      final endOfDay = CalendarDay.endOfDay(date);
 
       await db.delete(
         DatabaseTables.nutritionLogs,
@@ -511,7 +505,7 @@ class NutritionLogLocalDataSourceImpl extends UserScopedLocalDatasource
       final ownerId = await this.ownerId();
       final db = await databaseHelper.database;
       final startOfDay = DateTime(date.year, date.month, date.day);
-      final endOfDay = DateTime(date.year, date.month, date.day, 23, 59, 59);
+      final endOfDay = CalendarDay.endOfDay(date);
 
       final result = await db.rawQuery(
         '''

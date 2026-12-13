@@ -44,6 +44,9 @@ class MealSyncCoordinatorImpl extends BaseEntitySyncCoordinator<Meal>
   EntitySyncMetadata getSyncMetadata(Meal entity) => entity.syncMetadata;
 
   @override
+  DateTime getUpdatedAt(Meal entity) => entity.updatedAt;
+
+  @override
   Meal buildAddedLocalEntity(Meal entity, DateTime now) {
     return entity.copyWith(
       updatedAt: now,

@@ -1,4 +1,6 @@
 import 'package:dartz/dartz.dart';
+import 'package:uuid/data.dart';
+import 'package:uuid/rng.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/enums/data_source_preference.dart';
@@ -25,7 +27,14 @@ class RebuildMuscleStimulusFromWorkoutHistory {
   final MuscleStimulusRepository muscleStimulusRepository;
   final CalculateMuscleStimulus calculateMuscleStimulus;
   final Clock _clock;
-  final Uuid _uuid = const Uuid();
+
+  /// Ids for derived rows that are thrown away and rebuilt on every sync,
+  /// one per muscle per day of history — thousands of them. The default
+  /// generator makes four reads of the system's secure random source per id,
+  /// and that cost about 30 ms on the UI thread on a Galaxy S22 Ultra: a
+  /// freeze at the end of every sync, felt as a scroll hitch. These ids have
+  /// to be unique, not unguessable.
+  final Uuid _uuid = Uuid(goptions: GlobalOptions(MathRNG()));
 
   /// Rebuilds all muscle stimulus records for [userId] from their full workout
   /// history.  Only the records belonging to [userId] are cleared and
@@ -40,27 +49,15 @@ class RebuildMuscleStimulusFromWorkoutHistory {
     ) async {
       final recordsResult = await _buildRecords(userId, workoutSets);
 
-      return recordsResult.fold((failure) async => Left(failure), (
-        records,
-      ) async {
-        // Clears only the current user's records, leaving other profiles intact.
-        final clearResult = await muscleStimulusRepository.clearStimulusForUser(
-          userId,
-        );
-
-        return clearResult.fold((failure) async => Left(failure), (_) async {
-          for (final record in records) {
-            final upsertResult = await muscleStimulusRepository.upsertStimulus(
-              record,
-            );
-            if (upsertResult.isLeft()) {
-              return upsertResult;
-            }
-          }
-
-          return const Right(null);
-        });
-      });
+      return recordsResult.fold(
+        (failure) async => Left(failure),
+        // One transaction: clears only this user's rows (other profiles stay
+        // intact) and writes the rebuilt ones. A year of history is one
+        // write instead of thousands of awaited single-row inserts, and a
+        // reader never sees a half-rebuilt table.
+        (records) async =>
+            muscleStimulusRepository.replaceStimulusForUser(userId, records),
+      );
     });
   }
 

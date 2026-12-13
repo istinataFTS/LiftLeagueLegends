@@ -1,4 +1,4 @@
-﻿import 'package:sqflite/sqflite.dart';
+import 'package:sqflite/sqflite.dart';
 import '../../../core/constants/database_tables.dart';
 import '../../../core/errors/exceptions.dart';
 import '../../../core/utils/date_serialization.dart';
@@ -59,6 +59,15 @@ abstract class MuscleStimulusLocalDataSource {
     DateTime? endDate,
   });
 
+  /// Sum of [DatabaseTables.stimulusDailyVolume] per muscle group for the
+  /// current user, optionally constrained to [[startDate], [endDate]]
+  /// inclusive (YYYY-MM-DD comparison). One `GROUP BY` query covers every
+  /// muscle; a muscle with no rows is absent from the map.
+  Future<Map<String, double>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  });
+
   /// Delete stimulus records older than [date] for the current user.
   Future<void> deleteOlderThan(DateTime date);
 
@@ -72,6 +81,18 @@ abstract class MuscleStimulusLocalDataSource {
   /// Accepts an explicit [userId] because this runs after the session has
   /// already been cleared — the resolver would throw without an active session.
   Future<void> clearStimulusForUser(String userId);
+
+  /// Replaces every stimulus row owned by [userId] with [records], in one
+  /// transaction: delete the user's rows, then batch-insert [records].
+  /// A reader sees either the old projection or the new one, never a
+  /// half-rebuilt table, and a failed insert leaves the old rows in place.
+  /// Every row is written under [userId], whatever its model says. Takes an
+  /// explicit [userId] like [clearStimulusForUser]; other users' rows are
+  /// never touched.
+  Future<void> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulusModel> records,
+  );
 }
 
 /// SQLite implementation of [MuscleStimulusLocalDataSource].
@@ -326,6 +347,52 @@ class MuscleStimulusLocalDataSourceImpl extends UserScopedLocalDatasource
   }
 
   @override
+  Future<Map<String, double>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    try {
+      final ownerId = await this.ownerId();
+      final db = await databaseHelper.database;
+
+      final bounds = <String>[];
+      final boundArgs = <Object?>[];
+      if (startDate != null) {
+        bounds.add('${DatabaseTables.stimulusDate} >= ?');
+        boundArgs.add(MuscleStimulusModel.formatDateForDb(startDate));
+      }
+      if (endDate != null) {
+        bounds.add('${DatabaseTables.stimulusDate} <= ?');
+        boundArgs.add(MuscleStimulusModel.formatDateForDb(endDate));
+      }
+      final f = whereOwned(
+        ownerId: ownerId,
+        extra: bounds.isEmpty ? null : bounds.join(' AND '),
+        extraArgs: boundArgs,
+      );
+
+      final rows = await db.query(
+        DatabaseTables.muscleStimulus,
+        columns: <String>[
+          DatabaseTables.stimulusMuscleGroup,
+          'SUM(${DatabaseTables.stimulusDailyVolume}) AS total',
+        ],
+        where: f.where,
+        whereArgs: f.whereArgs,
+        groupBy: DatabaseTables.stimulusMuscleGroup,
+      );
+
+      return <String, double>{
+        for (final row in rows)
+          row[DatabaseTables.stimulusMuscleGroup]! as String:
+              (row['total'] as num?)?.toDouble() ?? 0.0,
+      };
+    } catch (e) {
+      throw CacheDatabaseException('Failed to get total volume by muscle: $e');
+    }
+  }
+
+  @override
   Future<void> deleteOlderThan(DateTime date) async {
     try {
       final ownerId = await this.ownerId();
@@ -369,6 +436,40 @@ class MuscleStimulusLocalDataSourceImpl extends UserScopedLocalDatasource
     } catch (e) {
       throw CacheDatabaseException(
         'Failed to clear stimulus records for user: $e',
+      );
+    }
+  }
+
+  @override
+  Future<void> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulusModel> records,
+  ) async {
+    try {
+      final db = await databaseHelper.database;
+      await db.transaction((Transaction txn) async {
+        await txn.delete(
+          DatabaseTables.muscleStimulus,
+          where: '${DatabaseTables.ownerUserId} = ?',
+          whereArgs: <Object?>[userId],
+        );
+
+        final Batch batch = txn.batch();
+        for (final MuscleStimulusModel record in records) {
+          batch.insert(
+            DatabaseTables.muscleStimulus,
+            <String, Object?>{
+              ...record.toMap(),
+              DatabaseTables.ownerUserId: userId,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      });
+    } catch (e) {
+      throw CacheDatabaseException(
+        'Failed to replace stimulus records for user: $e',
       );
     }
   }

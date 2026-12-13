@@ -29,6 +29,30 @@ void main() {
     });
   });
 
+  group('CalendarDay.endOfDay', () {
+    test('returns the last millisecond of the calendar day', () {
+      expect(
+        CalendarDay.endOfDay(DateTime(2026, 6, 3, 14, 30)),
+        DateTime(2026, 6, 3, 23, 59, 59, 999),
+      );
+    });
+
+    test('works on the day-0 month-end idiom', () {
+      // DateTime(y, m + 1, 0) is the last day of month m.
+      expect(
+        CalendarDay.endOfDay(DateTime(2024, 2, 0)),
+        DateTime(2024, 1, 31, 23, 59, 59, 999),
+      );
+    });
+
+    test('a 21:00 timestamp on that day is inside the bound', () {
+      final DateTime end = CalendarDay.endOfDay(DateTime(2024, 1, 31));
+
+      expect(DateTime(2024, 1, 31, 21).isAfter(end), isFalse);
+      expect(DateTime(2024, 2, 1).isAfter(end), isTrue);
+    });
+  });
+
   group('CalendarDay.nextDay', () {
     test('advances by exactly one calendar day and returns local midnight', () {
       final day = DateTime(2026, 6, 3);

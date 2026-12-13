@@ -77,11 +77,16 @@ class HomeContent extends StatelessWidget {
           // scaler and the floor does too.
           final double scaledFloor =
               _minPageHeight * MediaQuery.textScalerOf(context).scale(1);
+          // The viewport runs under the shell's floating bottom bar; the
+          // page is laid out in the part above it and leaves the bar its
+          // room at the end, which keeps the extent at 0.
+          final double barRoom = MediaQuery.paddingOf(context).bottom;
           return SingleChildScrollView(
             key: HomePageKeys.refreshListKey,
             physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.only(bottom: barRoom),
             child: SizedBox(
-              height: math.max(constraints.maxHeight, scaledFloor),
+              height: math.max(constraints.maxHeight - barRoom, scaledFloor),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[

@@ -7,6 +7,7 @@ import 'package:fitness_tracker/domain/services/authenticated_data_source_prefer
 import 'package:fitness_tracker/domain/usecases/workout_sets/get_weekly_sets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import '../../../integration/support/fake_clock.dart';
 
 class MockWorkoutSetRepository extends Mock implements WorkoutSetRepository {}
 
@@ -45,6 +46,36 @@ void main() {
         any(),
         any(),
         sourcePreference: DataSourcePreference.remoteThenLocal,
+      ),
+    ).called(1);
+  });
+
+  test('the week runs from Monday 00:00 to the end of today, so a set '
+      'dated later today (21:00) is inside it', () async {
+    // Wednesday 2026-06-17, 20:00 — earlier than the 21:00 set.
+    final GetWeeklySets clockedUsecase = GetWeeklySets(
+      repository,
+      sourcePreferenceResolver: resolver,
+      clock: FakeClock(DateTime(2026, 6, 17, 20)),
+    );
+    when(
+      () => resolver.resolveReadPreference(),
+    ).thenAnswer((_) async => DataSourcePreference.localOnly);
+    when(
+      () => repository.getSetsByDateRange(
+        any(),
+        any(),
+        sourcePreference: DataSourcePreference.localOnly,
+      ),
+    ).thenAnswer((_) async => const Right(<WorkoutSet>[]));
+
+    await clockedUsecase();
+
+    verify(
+      () => repository.getSetsByDateRange(
+        DateTime(2026, 6, 15),
+        DateTime(2026, 6, 17, 23, 59, 59, 999),
+        sourcePreference: DataSourcePreference.localOnly,
       ),
     ).called(1);
   });

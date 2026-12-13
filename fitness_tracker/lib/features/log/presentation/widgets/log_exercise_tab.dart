@@ -9,6 +9,8 @@ import '../../../../core/constants/app_strings.dart';
 import '../../../../core/constants/muscle_groups.dart';
 import '../../../../core/constants/muscle_stimulus_constants.dart';
 import '../../../../core/themes/lift_theme.dart';
+import '../../../../core/time/clock.dart';
+import '../../../../core/time/system_clock.dart';
 import '../../../../core/utils/weight_unit_utils.dart';
 import '../../../../core/utils/week_date_utils.dart';
 import '../../../../domain/entities/app_settings.dart';
@@ -35,11 +37,14 @@ class LogExerciseTab extends StatefulWidget {
     this.initialDate,
     this.showSuccessFeedback = true,
     this.onLoggedSuccess,
+    this.clock = const SystemClock(),
   });
 
+  /// The day to log to. When null, sets go to the current day.
   final DateTime? initialDate;
   final bool showSuccessFeedback;
   final ValueChanged<DateTime>? onLoggedSuccess;
+  final Clock clock;
 
   @override
   State<LogExerciseTab> createState() => _LogExerciseTabState();
@@ -52,7 +57,6 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
   Timer? _logCooldownTimer;
 
   Exercise? _selectedExercise;
-  late DateTime _selectedDate;
   int _reps = 0;
   double _weight = 0;
   int _selectedIntensity = MuscleStimulus.defaultIntensity;
@@ -62,8 +66,6 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
   @override
   void initState() {
     super.initState();
-
-    _selectedDate = widget.initialDate ?? DateTime.now();
 
     final WorkoutBloc workoutBloc = context.read<WorkoutBloc>();
     _workoutEffectsSub = workoutBloc.effects.listen((WorkoutUiEffect effect) {
@@ -102,14 +104,6 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
         }
 
         widget.onLoggedSuccess?.call(_selectedDate);
-
-        // Retain form values — start a short cooldown to prevent accidental
-        // double-taps while the bloc processes the previous set.
-        setState(() => _logCooldownActive = true);
-        _logCooldownTimer?.cancel();
-        _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
-          if (mounted) setState(() => _logCooldownActive = false);
-        });
       }
     });
   }
@@ -145,20 +139,22 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
       builder: (BuildContext context, WorkoutState workoutState) {
         return BlocBuilder<ExerciseBloc, ExerciseState>(
           builder: (BuildContext context, ExerciseState exerciseState) {
-            if (exerciseState is ExerciseInitial ||
-                exerciseState is ExerciseLoading) {
+            // Every ExerciseState carries the last loaded list, so a Library
+            // reload or save never blanks the picker. The spinner and the
+            // error state are only for when there is no list yet.
+            final List<Exercise> exercises = exerciseState.exercises;
+
+            if (exercises.isEmpty &&
+                (exerciseState is ExerciseInitial ||
+                    exerciseState is ExerciseLoading)) {
               return const Center(
                 child: CircularProgressIndicator(color: LiftColors.actionTint),
               );
             }
 
-            if (exerciseState is ExerciseError) {
+            if (exercises.isEmpty && exerciseState is ExerciseError) {
               return _buildErrorState(context, exerciseState.message);
             }
-
-            final List<Exercise> exercises = exerciseState is ExercisesLoaded
-                ? exerciseState.exercises
-                : <Exercise>[];
 
             if (exercises.isEmpty) {
               return _buildEmptyExercisesState(context);
@@ -269,8 +265,13 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
     );
   }
 
+  /// Read on every use rather than stored at `initState`: the shell keeps
+  /// this page alive and builds it ahead of time, so a stored "today" would
+  /// still be yesterday after midnight and new sets would land on it.
+  DateTime get _selectedDate => widget.initialDate ?? widget.clock.now();
+
   bool get _selectedIsToday =>
-      WeekDateUtils.isSameDay(_selectedDate, DateTime.now());
+      WeekDateUtils.isSameDay(_selectedDate, widget.clock.now());
 
   /// `today` when the selected date is today, otherwise `MMM d` — mirrors the
   /// Macros tab's date-guarded labelling so the feed/count never claim "today"
@@ -585,10 +586,22 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
       weight: WeightUnitUtils.toStoredKilograms(_weight, weightUnit),
       intensity: _selectedIntensity,
       date: _selectedDate,
-      createdAt: DateTime.now(),
+      createdAt: widget.clock.now(),
     );
 
     context.read<WorkoutBloc>().add(AddWorkoutSetEvent(workoutSet));
+    _startLogCooldown();
+  }
+
+  /// Retain form values — start a short cooldown to prevent accidental
+  /// double-taps. It starts on the tap: the bloc shows the set at once (no
+  /// loading state), so nothing else holds the button while the write runs.
+  void _startLogCooldown() {
+    setState(() => _logCooldownActive = true);
+    _logCooldownTimer?.cancel();
+    _logCooldownTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _logCooldownActive = false);
+    });
   }
 }
 

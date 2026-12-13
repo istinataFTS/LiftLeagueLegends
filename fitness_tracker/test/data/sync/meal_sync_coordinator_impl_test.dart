@@ -137,6 +137,8 @@ void main() {
       when(() => localDataSource.deleteMeal('meal-1')).thenAnswer((_) async {});
 
       await coordinator.persistDeletedMeal('meal-1');
+      // The remote delete runs in the background; let it finish.
+      await pumpEventQueue();
 
       verify(() => localDataSource.markAsPendingDelete('meal-1')).called(1);
       verify(
@@ -237,6 +239,7 @@ void main() {
     ).thenAnswer((_) async {});
 
     await coordinator.persistDeletedMeal('meal-1');
+    await pumpEventQueue();
 
     verify(() => localDataSource.markAsPendingDelete('meal-1')).called(1);
     verifyNever(() => localDataSource.deleteMeal('meal-1'));
@@ -247,5 +250,9 @@ void main() {
         errorMessage: 'Bad state: network',
       ),
     ).called(1);
+  });
+
+  test('getUpdatedAt reads the meal timestamp', () {
+    expect(coordinator.getUpdatedAt(buildMeal(id: 'meal-1')), baseDate);
   });
 }

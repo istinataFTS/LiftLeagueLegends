@@ -12,6 +12,8 @@ import 'package:fitness_tracker/core/sync/post_sync_hook.dart';
 import 'package:fitness_tracker/core/sync/sync_feature.dart';
 import 'package:fitness_tracker/core/sync/sync_orchestrator.dart';
 import 'package:fitness_tracker/core/sync/sync_orchestrator_impl.dart';
+import 'package:fitness_tracker/core/time/clock.dart';
+import 'package:fitness_tracker/core/time/system_clock.dart';
 import 'package:fitness_tracker/data/sync/entity_sync_batch_failure.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
@@ -43,6 +45,18 @@ class RecordingPostSyncHook implements PostSyncHook {
   Future<void> run(PostSyncContext context) async => _log.add('hook');
 }
 
+/// Clock the test moves by hand.
+class _TestClock extends Clock {
+  _TestClock(this.current);
+
+  DateTime current;
+
+  @override
+  DateTime now() => current;
+
+  void advance(Duration by) => current = current.add(by);
+}
+
 void main() {
   late MockAppSessionRepository repository;
   late MockNetworkStatusService networkStatusService;
@@ -58,18 +72,22 @@ void main() {
 
   AppSession authenticatedSession({
     bool requiresInitialCloudMigration = false,
+    bool needsReauthentication = false,
   }) {
     return AppSession(
       user: const AppUser(id: 'user-1', email: 'user@test.com'),
       requiresInitialCloudMigration: requiresInitialCloudMigration,
+      needsReauthentication: needsReauthentication,
     );
   }
 
   SyncOrchestratorImpl buildOrchestrator({
     AppSyncPolicy? policy,
     List<SyncFeature>? features,
+    Clock? clock,
   }) {
     return SyncOrchestratorImpl(
+      clock: clock ?? const SystemClock(),
       appSessionRepository: repository,
       syncPolicy: policy ?? AppSyncPolicy.productionDefault,
       remoteSyncAvailability: RemoteSyncAvailability(
@@ -541,7 +559,162 @@ void main() {
     await failedSub.cancel();
   });
 
-  // "does not broadcast onSyncCompleted for skipped runs" removed: no skip
-  // path is reachable now that guest sessions are gone. Failure-path coverage
-  // above still proves onSyncCompleted is suppressed when the run never ran.
+  group('session needs re-authentication', () {
+    test(
+      'skips with "sign in again to sync" before any network or feature call',
+      () async {
+        when(() => repository.getCurrentSession()).thenAnswer(
+          (_) async => Right(authenticatedSession(needsReauthentication: true)),
+        );
+
+        final result = await orchestrator.run(SyncTrigger.appLaunch);
+
+        expect(result.status, SyncRunStatus.skipped);
+        expect(result.message, 'sign in again to sync');
+        expect(executionLog, isEmpty);
+        verifyNever(() => networkStatusService.isNetworkAvailable());
+        verifyNever(() => repository.recordSuccessfulCloudSync(any()));
+        verifyNever(() => initialCloudMigrationCoordinator.runIfRequired());
+      },
+    );
+
+    test('does not broadcast onSyncCompleted for the skipped run', () async {
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async => Right(authenticatedSession(needsReauthentication: true)),
+      );
+      final emitted = <SyncRunResult>[];
+      final sub = orchestrator.onSyncCompleted.listen(emitted.add);
+
+      await orchestrator.run(SyncTrigger.appLaunch);
+      await pumpEventQueue();
+
+      expect(emitted, isEmpty);
+      await sub.cancel();
+    });
+  });
+
+  group('watermark', () {
+    test('records sync start minus 5 minutes as lastCloudSyncAt', () async {
+      final clock = _TestClock(DateTime(2026, 12, 2, 10));
+      orchestrator = buildOrchestrator(
+        clock: clock,
+        features: [
+          SyncFeature(
+            name: 'workout_sets',
+            // The sync itself takes time; the watermark must not move with it.
+            pullRemoteChanges: (_, __) async =>
+                clock.advance(const Duration(seconds: 40)),
+            syncPendingChanges: () async {},
+          ),
+        ],
+      );
+      when(
+        () => repository.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession()));
+
+      await orchestrator.run(SyncTrigger.appLaunch);
+
+      expect(SyncOrchestratorImpl.watermarkMargin, const Duration(minutes: 5));
+      verify(
+        () =>
+            repository.recordSuccessfulCloudSync(DateTime(2026, 12, 2, 9, 55)),
+      ).called(1);
+    });
+
+    test('the initial cloud migration records the same watermark', () async {
+      final clock = _TestClock(DateTime(2026, 12, 2, 10));
+      orchestrator = buildOrchestrator(clock: clock);
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async =>
+            Right(authenticatedSession(requiresInitialCloudMigration: true)),
+      );
+      when(() => initialCloudMigrationCoordinator.runIfRequired()).thenAnswer((
+        _,
+      ) async {
+        clock.advance(const Duration(minutes: 1));
+        return const InitialCloudMigrationResult(
+          status: InitialCloudMigrationStatus.completed,
+          message: 'initial cloud migration completed successfully',
+        );
+      });
+
+      await orchestrator.run(SyncTrigger.initialSignIn);
+
+      verify(
+        () =>
+            repository.recordSuccessfulCloudSync(DateTime(2026, 12, 2, 9, 55)),
+      ).called(1);
+    });
+  });
+
+  group('resume debounce', () {
+    late _TestClock clock;
+
+    setUp(() {
+      clock = _TestClock(DateTime(2026, 12, 2, 10));
+      orchestrator = buildOrchestrator(clock: clock);
+      when(
+        () => repository.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession()));
+    });
+
+    test(
+      'skips an app-resume sync within 2 minutes of the last success, without reading the session',
+      () async {
+        await orchestrator.run(SyncTrigger.appLaunch);
+        clock.advance(const Duration(minutes: 1, seconds: 59));
+        clearInteractions(repository);
+
+        final result = await orchestrator.run(SyncTrigger.appResume);
+
+        expect(SyncOrchestratorImpl.resumeDebounce, const Duration(minutes: 2));
+        expect(result.status, SyncRunStatus.skipped);
+        expect(result.message, SyncOrchestratorImpl.resumeDebouncedMessage);
+        verifyNever(() => repository.getCurrentSession());
+      },
+    );
+
+    test('runs an app-resume sync once 2 minutes have passed', () async {
+      await orchestrator.run(SyncTrigger.appLaunch);
+      clock.advance(const Duration(minutes: 2));
+
+      final result = await orchestrator.run(SyncTrigger.appResume);
+
+      expect(result.status, SyncRunStatus.completed);
+    });
+
+    test(
+      'launch, manual refresh and connectivity-restored syncs are not debounced',
+      () async {
+        await orchestrator.run(SyncTrigger.appLaunch);
+
+        expect(
+          (await orchestrator.run(SyncTrigger.manualRefresh)).status,
+          SyncRunStatus.completed,
+        );
+        expect(
+          (await orchestrator.run(SyncTrigger.connectivityRestored)).status,
+          SyncRunStatus.completed,
+        );
+        expect(
+          (await orchestrator.run(SyncTrigger.appLaunch)).status,
+          SyncRunStatus.completed,
+        );
+      },
+    );
+
+    test('a failed sync does not start the debounce window', () async {
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async => const Left(CacheFailure('session unavailable')),
+      );
+      await orchestrator.run(SyncTrigger.appLaunch);
+
+      when(
+        () => repository.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession()));
+      final result = await orchestrator.run(SyncTrigger.appResume);
+
+      expect(result.status, SyncRunStatus.completed);
+    });
+  });
 }

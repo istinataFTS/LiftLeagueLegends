@@ -455,6 +455,23 @@ void main() {
     expect(find.text('MEALS'), findsOneWidget);
   });
 
+  testWidgets('the meals tab is built when first opened, then kept', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+
+    // Building both tabs up front doubled the work of opening Library.
+    expect(find.byType(MealsTab, skipOffstage: false), findsNothing);
+
+    await openMealsTab(tester);
+    await tester.enterText(find.byKey(MealsTab.searchFieldKey), 'chicken');
+    await tester.tap(find.text('EXERCISES'));
+    await tester.pumpAndSettle();
+    await openMealsTab(tester);
+
+    expect(find.text('chicken'), findsOneWidget);
+  });
+
   testWidgets('the tabs no longer swipe — the page navigation owns that', (
     WidgetTester tester,
   ) async {

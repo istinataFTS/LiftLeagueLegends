@@ -47,6 +47,9 @@ class FakeAuthRemoteDataSource implements AuthRemoteDataSource {
   bool nextSignUpRequiresEmailConfirmation = false;
 
   @override
+  Stream<void> get onAuthStateChanged => const Stream<void>.empty();
+
+  @override
   Future<AppUser?> getCurrentUser() async {
     callLog.add('getCurrentUser');
     return _currentUser;

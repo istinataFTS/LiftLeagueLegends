@@ -20,6 +20,18 @@ class CalendarDay {
   static DateTime startOfDay(DateTime date) =>
       DateTime(date.year, date.month, date.day);
 
+  /// Returns the last millisecond (23:59:59.999 local) of [date]'s calendar
+  /// day — the inclusive end bound for any range that must cover that whole
+  /// day.
+  ///
+  /// Stored timestamps carry a time of day, so an inclusive end at local
+  /// midnight (`DateTime(y, m, d)`) or at `23:59:59` silently drops entries
+  /// logged later that day. Compared as UTC ISO strings, `…59.999Z` also
+  /// sorts after any stored microsecond value in that last millisecond,
+  /// because `Z` sorts after every digit.
+  static DateTime endOfDay(DateTime date) =>
+      DateTime(date.year, date.month, date.day, 23, 59, 59, 999);
+
   /// Returns the local midnight of the calendar day after [date].
   ///
   /// Uses component-based construction (`DateTime(y, m, d + 1)`) rather than

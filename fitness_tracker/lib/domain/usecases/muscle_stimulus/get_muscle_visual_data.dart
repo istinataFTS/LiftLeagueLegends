@@ -5,6 +5,7 @@ import '../../../core/errors/failures.dart';
 import '../../../core/time/clock.dart';
 import '../../../core/time/system_clock.dart';
 import '../../../core/utils/calendar_day.dart';
+import '../../entities/muscle_stimulus.dart' as stimulus_entity;
 import '../../entities/muscle_visual_data.dart';
 import '../../entities/stimulus_calculation_rules.dart';
 import '../../entities/time_period.dart';
@@ -48,36 +49,30 @@ class GetMuscleVisualData {
         TimePeriod.today,
       );
 
+      // One query for every muscle's row today. A read failure renders every
+      // muscle untrained, as the old per-muscle reads did.
+      final rowsResult = await muscleStimulusRepository.getAllStimulusForDate(
+        todayStart,
+      );
+      final rowsByMuscle = rowsResult.fold(
+        (_) => const <String, stimulus_entity.MuscleStimulus>{},
+        _indexByMuscle,
+      );
+
       final visualData = <String, MuscleVisualData>{};
-
       for (final muscleGroup in MuscleStimulus.allMuscleGroups) {
-        final stimulusResult = await muscleStimulusRepository
-            .getStimulusByMuscleAndDate(
-              muscleGroup: muscleGroup,
-              date: todayStart,
-            );
-
-        visualData[muscleGroup] = stimulusResult.fold(
-          (_) => MuscleVisualData.untrained(
-            muscleGroup,
-            aggregationMode: aggregationMode,
-          ),
-          (stimulus) {
-            if (stimulus == null) {
-              return MuscleVisualData.untrained(
+        final stimulus = rowsByMuscle[muscleGroup];
+        visualData[muscleGroup] = stimulus == null
+            ? MuscleVisualData.untrained(
                 muscleGroup,
                 aggregationMode: aggregationMode,
+              )
+            : _buildVisualData(
+                muscleGroup: muscleGroup,
+                stimulus: stimulus.dailyStimulus,
+                threshold: MuscleStimulus.dailyThreshold,
+                aggregationMode: aggregationMode,
               );
-            }
-
-            return _buildVisualData(
-              muscleGroup: muscleGroup,
-              stimulus: stimulus.dailyStimulus,
-              threshold: MuscleStimulus.dailyThreshold,
-              aggregationMode: aggregationMode,
-            );
-          },
-        );
       }
 
       return Right(visualData);
@@ -94,54 +89,53 @@ class GetMuscleVisualData {
       final mode = MuscleVisualContract.aggregationModeForPeriod(
         TimePeriod.week,
       );
-      final visual = <String, MuscleVisualData>{};
 
-      for (final muscle in MuscleStimulus.allMuscleGroups) {
-        final rowResult = await muscleStimulusRepository
-            .getStimulusByMuscleAndDate(muscleGroup: muscle, date: todayStart);
+      // One query for every muscle's row today.
+      final rowsResult = await muscleStimulusRepository.getAllStimulusForDate(
+        todayStart,
+      );
 
-        // Propagate repository failures — silently treating them as untrained
-        // would hide real errors on the default (fatigue) view.
-        if (rowResult.isLeft()) {
-          return rowResult.fold(
-            (failure) => Left(failure),
-            (_) => throw StateError('unreachable'),
+      // Propagate repository failures — silently treating them as untrained
+      // would hide real errors on the default (fatigue) view.
+      return rowsResult.fold((failure) => Left(failure), (rows) {
+        final rowsByMuscle = _indexByMuscle(rows);
+        final visual = <String, MuscleVisualData>{};
+
+        for (final muscle in MuscleStimulus.allMuscleGroups) {
+          final row = rowsByMuscle[muscle];
+
+          if (row == null ||
+              row.fatigueAnchorTimestamp == null ||
+              row.fatigueScore <= 0) {
+            visual[muscle] = MuscleVisualData.untrained(
+              muscle,
+              aggregationMode: mode,
+            );
+            continue;
+          }
+
+          final anchorDay = CalendarDay.startOfDay(
+            DateTime.fromMillisecondsSinceEpoch(row.fatigueAnchorTimestamp!),
           );
-        }
-
-        final row = rowResult.getOrElse(() => null);
-
-        if (row == null ||
-            row.fatigueAnchorTimestamp == null ||
-            row.fatigueScore <= 0) {
-          visual[muscle] = MuscleVisualData.untrained(
-            muscle,
-            aggregationMode: mode,
+          final daysSince = CalendarDay.calendarDaysBetween(
+            anchorDay,
+            todayStart,
           );
-          continue;
+          final current = StimulusCalculationRules.decayFatigue(
+            row.fatigueScore,
+            daysSince,
+          );
+
+          visual[muscle] = current <= 0
+              ? MuscleVisualData.untrained(muscle, aggregationMode: mode)
+              : MuscleVisualData.fromFatigue(
+                  muscleGroup: muscle,
+                  fatigue: current,
+                  aggregationMode: mode,
+                );
         }
-
-        final anchorDay = CalendarDay.startOfDay(
-          DateTime.fromMillisecondsSinceEpoch(row.fatigueAnchorTimestamp!),
-        );
-        final daysSince = CalendarDay.calendarDaysBetween(
-          anchorDay,
-          todayStart,
-        );
-        final current = StimulusCalculationRules.decayFatigue(
-          row.fatigueScore,
-          daysSince,
-        );
-
-        visual[muscle] = current <= 0
-            ? MuscleVisualData.untrained(muscle, aggregationMode: mode)
-            : MuscleVisualData.fromFatigue(
-                muscleGroup: muscle,
-                fatigue: current,
-                aggregationMode: mode,
-              );
-      }
-      return Right(visual);
+        return Right(visual);
+      });
     } catch (e) {
       return Left(UnexpectedFailure('Failed to get fatigue visual data: $e'));
     }
@@ -155,18 +149,13 @@ class GetMuscleVisualData {
       final monthStart = DateTime(now.year, now.month, 1);
       final todayStart = CalendarDay.startOfDay(now);
 
-      final totals = <String, double>{};
-      for (final m in MuscleStimulus.allMuscleGroups) {
-        totals[m] = (await muscleStimulusRepository.getTotalVolumeForMuscle(
-          m,
-          startDate: monthStart,
-          endDate: todayStart,
-        )).getOrElse(() => 0.0);
-      }
+      // One GROUP BY query for every muscle's in-month total.
+      final totalsResult = await muscleStimulusRepository
+          .getTotalVolumeByMuscle(startDate: monthStart, endDate: todayStart);
 
       return Right(
         _buildRelativeVolumeData(
-          totals,
+          _canonicalTotals(totalsResult),
           MuscleVisualContract.aggregationModeForPeriod(TimePeriod.month),
         ),
       );
@@ -182,22 +171,43 @@ class GetMuscleVisualData {
       // daily_volume) relative to the most-trained muscle.  Previously used
       // peak single-day daily_stimulus; now uses total volume so heavier,
       // higher-rep muscles correctly outrank lower-volume muscles.
-      final totals = <String, double>{};
-      for (final m in MuscleStimulus.allMuscleGroups) {
-        totals[m] = (await muscleStimulusRepository.getTotalVolumeForMuscle(
-          m,
-        )).getOrElse(() => 0.0);
-      }
+      // One GROUP BY query for every muscle's lifetime total.
+      final totalsResult = await muscleStimulusRepository
+          .getTotalVolumeByMuscle();
 
       return Right(
         _buildRelativeVolumeData(
-          totals,
+          _canonicalTotals(totalsResult),
           MuscleVisualContract.aggregationModeForPeriod(TimePeriod.allTime),
         ),
       );
     } catch (e) {
       return Left(UnexpectedFailure('Failed to get all time visual data: $e'));
     }
+  }
+
+  /// Indexes one day's rows by muscle group. The table is unique on
+  /// (owner, muscle, date), so no row is dropped.
+  static Map<String, stimulus_entity.MuscleStimulus> _indexByMuscle(
+    List<stimulus_entity.MuscleStimulus> rows,
+  ) {
+    return <String, stimulus_entity.MuscleStimulus>{
+      for (final row in rows) row.muscleGroup: row,
+    };
+  }
+
+  /// One total per canonical muscle group: a muscle with no rows counts as 0,
+  /// keys outside [MuscleStimulus.allMuscleGroups] are ignored, and a read
+  /// failure counts as no volume anywhere (every muscle renders untrained),
+  /// as the old per-muscle reads did.
+  static Map<String, double> _canonicalTotals(
+    Either<Failure, Map<String, double>> totalsResult,
+  ) {
+    final totals = totalsResult.getOrElse(() => const <String, double>{});
+    return <String, double>{
+      for (final muscle in MuscleStimulus.allMuscleGroups)
+        muscle: totals[muscle] ?? 0.0,
+    };
   }
 
   /// Builds a relative-volume map: the muscle with the highest total is

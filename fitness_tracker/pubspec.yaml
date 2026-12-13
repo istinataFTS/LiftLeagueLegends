@@ -42,6 +42,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  # On-device frame-time tests under integration_test/perf/.
+  integration_test:
+    sdk: flutter
+
   bloc_test: ^9.1.7
   fake_async: ^1.3.1
   mocktail: ^1.0.4
@@ -84,6 +88,7 @@ flutter:
 
   assets:
     - assets/branding/
+    - assets/branding/boot/
     - assets/images/
     - assets/images/body/
 

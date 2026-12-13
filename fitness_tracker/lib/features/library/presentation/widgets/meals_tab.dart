@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/session/session_sync_service.dart';
 import '../../../../core/themes/lift_theme.dart';
 import '../../../../domain/entities/meal.dart';
+import '../../../../injection/injection_container.dart' as di;
 import '../../application/library_meal_filters.dart';
 import '../../application/meal_bloc.dart';
 import '../library_strings.dart';
@@ -47,6 +49,10 @@ class MealsTab extends StatefulWidget {
 }
 
 class _MealsTabState extends State<MealsTab> {
+  /// The last list shown. A reload or a failed refresh keeps it on screen;
+  /// the spinner and the error page are only for when nothing is shown yet.
+  List<Meal>? _shownMeals;
+
   final TextEditingController _searchController = TextEditingController();
 
   String _searchQuery = '';
@@ -77,7 +83,12 @@ class _MealsTabState extends State<MealsTab> {
         }
       },
       builder: (BuildContext context, MealState state) {
-        if (state is MealLoading) {
+        if (state is MealsLoaded) {
+          _shownMeals = state.meals;
+        }
+        final List<Meal>? shownMeals = _shownMeals;
+
+        if (state is MealLoading && shownMeals == null) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -93,7 +104,7 @@ class _MealsTabState extends State<MealsTab> {
           );
         }
 
-        if (state is MealError) {
+        if (state is MealError && shownMeals == null) {
           return _buildScrollView(
             context,
             slivers: <Widget>[
@@ -102,9 +113,7 @@ class _MealsTabState extends State<MealsTab> {
           );
         }
 
-        final List<Meal> allMeals = state is MealsLoaded
-            ? state.meals
-            : <Meal>[];
+        final List<Meal> allMeals = shownMeals ?? <Meal>[];
 
         final List<Meal> filteredMeals = LibraryMealFilters.apply(
           meals: allMeals,
@@ -154,16 +163,17 @@ class _MealsTabState extends State<MealsTab> {
     );
   }
 
-  /// See [ExercisesTab] — the timeout and error handling live in
-  /// [LibraryTabScrollView].
-  Future<void> _reload(BuildContext context) {
+  /// Same as the Exercises tab: a sync first, then the reload. The timeout
+  /// and error handling live in [LibraryTabScrollView].
+  Future<void> _reload(BuildContext context) async {
     final MealBloc bloc = context.read<MealBloc>();
-    if (bloc.isClosed) return Future<void>.value();
+    await di.sl<SessionSyncService>().runManualRefresh();
+    if (bloc.isClosed) return;
 
     bloc.add(LoadMealsEvent());
-    return bloc.stream
-        .firstWhere((MealState s) => s is MealsLoaded || s is MealError)
-        .then((_) {});
+    await bloc.stream.firstWhere(
+      (MealState s) => s is MealsLoaded || s is MealError,
+    );
   }
 
   Widget _buildBrowseHeader(

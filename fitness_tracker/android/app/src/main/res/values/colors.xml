@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- LiftColors.background. The launch screen, the window behind Flutter
+         and the boot logo's backdrop all use it, so the hand-off from Android
+         to the app's first frame shows no change of colour. -->
+    <color name="boot_background">#1B222A</color>
 </resources>

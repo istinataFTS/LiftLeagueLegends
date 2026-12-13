@@ -8,6 +8,9 @@ class NoopAuthRemoteDataSource implements AuthRemoteDataSource {
   bool get isConfigured => false;
 
   @override
+  Stream<void> get onAuthStateChanged => const Stream<void>.empty();
+
+  @override
   Future<AppUser?> getCurrentUser() async => null;
 
   @override

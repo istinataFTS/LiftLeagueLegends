@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fitness_tracker/core/enums/sync_entity_type.dart';
 import 'package:fitness_tracker/core/enums/sync_status.dart';
 import 'package:fitness_tracker/data/datasources/local/pending_sync_delete_local_datasource.dart';
@@ -11,13 +13,23 @@ import 'package:flutter_test/flutter_test.dart';
 class TestSyncEntity {
   final String id;
   final EntitySyncMetadata syncMetadata;
+  final DateTime? updatedAt;
 
-  const TestSyncEntity({required this.id, required this.syncMetadata});
+  const TestSyncEntity({
+    required this.id,
+    required this.syncMetadata,
+    this.updatedAt,
+  });
 
-  TestSyncEntity copyWith({String? id, EntitySyncMetadata? syncMetadata}) {
+  TestSyncEntity copyWith({
+    String? id,
+    EntitySyncMetadata? syncMetadata,
+    DateTime? updatedAt,
+  }) {
     return TestSyncEntity(
       id: id ?? this.id,
       syncMetadata: syncMetadata ?? this.syncMetadata,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }
@@ -63,6 +75,9 @@ class InMemoryPendingSyncDeleteLocalDataSource
     removedIds.clear();
     attemptedIds.clear();
   }
+
+  @override
+  Future<int> countAll() async => operations.length;
 }
 
 class TestEntitySyncCoordinator
@@ -83,6 +98,13 @@ class TestEntitySyncCoordinator
   final List<String> pendingUpdateIds = <String>[];
   final List<String> pendingDeleteIds = <String>[];
 
+  /// When set, every remote upsert waits for it, so a test can look at the
+  /// state while an upload is in flight.
+  Completer<void>? upsertGate;
+
+  /// Same as [upsertGate], for remote deletes.
+  Completer<void>? deleteGate;
+
   TestEntitySyncCoordinator({
     required super.pendingSyncDeleteLocalDataSource,
     this.remoteUpsertFailures = const <String>{},
@@ -101,6 +123,10 @@ class TestEntitySyncCoordinator
   @override
   EntitySyncMetadata getSyncMetadata(TestSyncEntity entity) =>
       entity.syncMetadata;
+
+  @override
+  DateTime getUpdatedAt(TestSyncEntity entity) =>
+      entity.updatedAt ?? DateTime.utc(2026);
 
   @override
   TestSyncEntity buildAddedLocalEntity(TestSyncEntity entity, DateTime now) {
@@ -150,6 +176,11 @@ class TestEntitySyncCoordinator
   Future<TestSyncEntity> upsertRemote(TestSyncEntity entity) async {
     remoteUpsertCalls.add(entity.id);
 
+    final Completer<void>? gate = upsertGate;
+    if (gate != null) {
+      await gate.future;
+    }
+
     if (remoteUpsertFailures.contains(entity.id)) {
       throw StateError('remote upsert failed for ${entity.id}');
     }
@@ -179,6 +210,11 @@ class TestEntitySyncCoordinator
     required String? serverId,
   }) async {
     remoteDeleteCalls.add(localId);
+
+    final Completer<void>? gate = deleteGate;
+    if (gate != null) {
+      await gate.future;
+    }
 
     if (remoteDeleteFailures.contains(localId)) {
       throw StateError('remote delete failed for $localId');
@@ -432,6 +468,8 @@ void main() {
           syncMetadata: EntitySyncMetadata(status: SyncStatus.localOnly),
         ),
       );
+      // Uploads run in the background; give one the chance to start.
+      await pumpEventQueue();
 
       expect(
         localOnlyCoordinator.remoteUpsertCalls,
@@ -457,6 +495,8 @@ void main() {
           syncMetadata: EntitySyncMetadata(status: SyncStatus.localOnly),
         ),
       );
+      // The upload runs in the background; let it finish.
+      await pumpEventQueue();
 
       // Base TestCoordinator's buildAddedLocalEntity rewrites status to
       // pendingUpload, so the push should run.
@@ -482,10 +522,306 @@ void main() {
             syncMetadata: EntitySyncMetadata(status: SyncStatus.localOnly),
           ),
         );
+        await pumpEventQueue();
 
         expect(localOnlyCoordinator.remoteUpsertCalls, isEmpty);
         expect(localOnlyCoordinator.pendingUpdateIds, isEmpty);
         expect(localOnlyCoordinator.pendingUploadIds, isEmpty);
+      },
+    );
+  });
+
+  group('background write-through', () {
+    const Duration returnsWithin = Duration(seconds: 1);
+    final DateTime firstWrite = DateTime(2026, 12, 2, 9);
+
+    TestSyncEntity entity(String id) => TestSyncEntity(
+      id: id,
+      syncMetadata: const EntitySyncMetadata(status: SyncStatus.localOnly),
+      updatedAt: firstWrite,
+    );
+
+    /// A gate the test opens itself; always opened at tear-down so a failed
+    /// assertion cannot leave the shared upload queue blocked.
+    Completer<void> gate() {
+      final Completer<void> completer = Completer<void>();
+      addTearDown(() {
+        if (!completer.isCompleted) completer.complete();
+      });
+      return completer;
+    }
+
+    test(
+      'persistAdded returns once the row is stored, before the upload finishes',
+      () async {
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.pendingUpload,
+        );
+        await pumpEventQueue();
+        expect(coordinator.remoteUpsertCalls, <String>['entity-1']);
+        expect(coordinator.syncedIds, isEmpty);
+
+        upload.complete();
+        await pumpEventQueue();
+
+        expect(coordinator.syncedIds, <String>['entity-1']);
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.synced,
+        );
+      },
+    );
+
+    test('persistUpdated returns before the upload finishes', () async {
+      coordinator.localStore['entity-1'] = TestSyncEntity(
+        id: 'entity-1',
+        syncMetadata: const EntitySyncMetadata(
+          status: SyncStatus.synced,
+          serverId: 'server-entity-1',
+        ),
+        updatedAt: firstWrite,
+      );
+      final Completer<void> upload = gate();
+      coordinator.upsertGate = upload;
+
+      await coordinator
+          .persistUpdated(
+            TestSyncEntity(
+              id: 'entity-1',
+              syncMetadata: const EntitySyncMetadata(
+                status: SyncStatus.pendingUpdate,
+                serverId: 'server-entity-1',
+              ),
+              updatedAt: firstWrite.add(const Duration(minutes: 1)),
+            ),
+          )
+          .timeout(returnsWithin);
+
+      expect(coordinator.syncedIds, isEmpty);
+
+      upload.complete();
+      await pumpEventQueue();
+
+      expect(coordinator.syncedIds, <String>['entity-1']);
+    });
+
+    test('persistDeleted returns before the remote delete finishes', () async {
+      coordinator.localStore['entity-1'] = const TestSyncEntity(
+        id: 'entity-1',
+        syncMetadata: EntitySyncMetadata(
+          status: SyncStatus.synced,
+          serverId: 'server-entity-1',
+        ),
+      );
+      final Completer<void> remoteDelete = gate();
+      coordinator.deleteGate = remoteDelete;
+
+      await coordinator.persistDeleted('entity-1').timeout(returnsWithin);
+
+      expect(
+        coordinator.localStore['entity-1']!.syncMetadata.status,
+        SyncStatus.pendingDelete,
+      );
+
+      remoteDelete.complete();
+      await pumpEventQueue();
+
+      expect(coordinator.remoteDeleteCalls, <String>['entity-1']);
+      expect(coordinator.localStore.containsKey('entity-1'), isFalse);
+    });
+
+    test('a failed upload leaves the row pending with the error', () async {
+      coordinator = TestEntitySyncCoordinator(
+        pendingSyncDeleteLocalDataSource: pendingDeleteDataSource,
+        remoteUpsertFailures: const <String>{'entity-1'},
+      );
+
+      await coordinator.persistAdded(entity('entity-1'));
+      await pumpEventQueue();
+
+      final EntitySyncMetadata metadata =
+          coordinator.localStore['entity-1']!.syncMetadata;
+      expect(coordinator.syncedIds, isEmpty);
+      expect(coordinator.pendingUploadIds, <String>['entity-1']);
+      expect(metadata.status, SyncStatus.pendingUpload);
+      expect(metadata.lastSyncError, contains('remote upsert failed'));
+    });
+
+    test(
+      'markAsSynced is skipped when the row was edited during its upload',
+      () async {
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+        await pumpEventQueue();
+
+        // The user edits the row while the first upload is in flight.
+        coordinator.localStore['entity-1'] = coordinator.localStore['entity-1']!
+            .copyWith(updatedAt: firstWrite.add(const Duration(seconds: 5)));
+
+        upload.complete();
+        await pumpEventQueue();
+
+        expect(coordinator.remoteUpsertCalls, <String>['entity-1']);
+        expect(coordinator.syncedIds, isEmpty);
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.pendingUpload,
+        );
+      },
+    );
+
+    test(
+      'markAsSynced is skipped when the row was queued for delete during its upload',
+      () async {
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+        await pumpEventQueue();
+
+        final TestSyncEntity stored = coordinator.localStore['entity-1']!;
+        coordinator.localStore['entity-1'] = stored.copyWith(
+          syncMetadata: stored.syncMetadata.copyWith(
+            status: SyncStatus.pendingDelete,
+          ),
+        );
+
+        upload.complete();
+        await pumpEventQueue();
+
+        expect(coordinator.syncedIds, isEmpty);
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.pendingDelete,
+        );
+      },
+    );
+
+    test(
+      'a failed upload does not bring back a row queued for delete',
+      () async {
+        coordinator = TestEntitySyncCoordinator(
+          pendingSyncDeleteLocalDataSource: pendingDeleteDataSource,
+          remoteUpsertFailures: const <String>{'entity-1'},
+        );
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+        await pumpEventQueue();
+
+        final TestSyncEntity stored = coordinator.localStore['entity-1']!;
+        coordinator.localStore['entity-1'] = stored.copyWith(
+          syncMetadata: stored.syncMetadata.copyWith(
+            status: SyncStatus.pendingDelete,
+          ),
+        );
+
+        upload.complete();
+        await pumpEventQueue();
+
+        expect(coordinator.pendingUploadIds, isEmpty);
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.pendingDelete,
+        );
+      },
+    );
+
+    test(
+      'uploads run one at a time, in the order the writes happened',
+      () async {
+        final Completer<void> first = gate();
+        coordinator.upsertGate = first;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+        await coordinator
+            .persistAdded(entity('entity-2'))
+            .timeout(returnsWithin);
+        await pumpEventQueue();
+
+        expect(coordinator.remoteUpsertCalls, <String>['entity-1']);
+
+        first.complete();
+        await pumpEventQueue();
+
+        expect(coordinator.remoteUpsertCalls, <String>['entity-1', 'entity-2']);
+        expect(coordinator.syncedIds, <String>['entity-1', 'entity-2']);
+      },
+    );
+
+    test(
+      'syncPendingChanges waits for in-flight write-through uploads',
+      () async {
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        await coordinator
+            .persistAdded(entity('entity-1'))
+            .timeout(returnsWithin);
+        await pumpEventQueue();
+
+        bool syncFinished = false;
+        final Future<void> sync = coordinator.syncPendingChanges().whenComplete(
+          () => syncFinished = true,
+        );
+        await pumpEventQueue();
+
+        expect(coordinator.remoteUpsertCalls, <String>['entity-1']);
+        expect(syncFinished, isFalse);
+
+        upload.complete();
+        await sync;
+
+        expect(syncFinished, isTrue);
+      },
+    );
+
+    test(
+      'syncPendingChanges skips markAsSynced for a row edited during its push',
+      () async {
+        coordinator.localStore['entity-1'] = TestSyncEntity(
+          id: 'entity-1',
+          syncMetadata: const EntitySyncMetadata(
+            status: SyncStatus.pendingUpload,
+          ),
+          updatedAt: firstWrite,
+        );
+        final Completer<void> upload = gate();
+        coordinator.upsertGate = upload;
+
+        final Future<void> sync = coordinator.syncPendingChanges();
+        await pumpEventQueue();
+
+        coordinator.localStore['entity-1'] = coordinator.localStore['entity-1']!
+            .copyWith(updatedAt: firstWrite.add(const Duration(seconds: 5)));
+
+        upload.complete();
+        await sync;
+
+        expect(coordinator.syncedIds, isEmpty);
+        expect(
+          coordinator.localStore['entity-1']!.syncMetadata.status,
+          SyncStatus.pendingUpload,
+        );
       },
     );
   });

@@ -69,13 +69,17 @@ void main() {
     HomePageViewData? viewData,
     ValueChanged<MuscleMapMode>? onModeChanged,
     TextScaler textScaler = TextScaler.noScaling,
+    double barRoom = 0,
   }) {
     return AppShell(
       home: Scaffold(
         body: SafeArea(
           child: Builder(
             builder: (BuildContext context) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              data: MediaQuery.of(context).copyWith(
+                textScaler: textScaler,
+                padding: EdgeInsets.only(bottom: barRoom),
+              ),
               child: HomeContent(
                 viewData: viewData ?? buildViewData(),
                 onRefresh: () async {},
@@ -420,6 +424,28 @@ void main() {
           .height;
       expect(panelHeight, greaterThan(300));
       expect(panelHeight, lessThan(600));
+    });
+
+    // The shell's bottom bar floats over the page, and the Scaffold hands
+    // its height down as bottom padding. Home lays itself out above it.
+    testWidgets('the page keeps clear of the bottom bar and still fits', (
+      WidgetTester tester,
+    ) async {
+      const double barRoom = 106;
+      await pumpAtPhoneWidth(tester, buildSubject(barRoom: barRoom));
+
+      expectNoOverflow(tester);
+      final ScrollableState scrollable = tester.state<ScrollableState>(
+        find.descendant(
+          of: find.byKey(HomePageKeys.refreshListKey),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable.position.maxScrollExtent, 0);
+      expect(
+        tester.getBottomLeft(find.text('KCAL')).dy,
+        lessThanOrEqualTo(800 - barRoom),
+      );
     });
 
     testWidgets('home renders without overflow at phone width', (

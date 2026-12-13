@@ -140,6 +140,8 @@ void main() {
       when(() => localDataSource.deleteLog('log-1')).thenAnswer((_) async {});
 
       await coordinator.persistDeletedLog('log-1');
+      // The remote delete runs in the background; let it finish.
+      await pumpEventQueue();
 
       verify(() => localDataSource.markAsPendingDelete('log-1')).called(1);
       verify(
@@ -207,6 +209,7 @@ void main() {
     ).thenAnswer((_) async {});
 
     await coordinator.persistDeletedLog('log-1');
+    await pumpEventQueue();
 
     verify(() => localDataSource.markAsPendingDelete('log-1')).called(1);
     verifyNever(() => localDataSource.deleteLog('log-1'));
@@ -249,5 +252,9 @@ void main() {
         expect(result.syncMetadata.status, SyncStatus.pendingUpload);
       },
     );
+  });
+
+  test('getUpdatedAt reads the log timestamp', () {
+    expect(coordinator.getUpdatedAt(buildLog(id: 'log-1')), baseDate);
   });
 }

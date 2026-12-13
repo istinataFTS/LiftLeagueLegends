@@ -45,6 +45,9 @@ class NutritionLogSyncCoordinatorImpl
       entity.syncMetadata;
 
   @override
+  DateTime getUpdatedAt(NutritionLog entity) => entity.updatedAt;
+
+  @override
   NutritionLog buildAddedLocalEntity(NutritionLog entity, DateTime now) {
     return entity.copyWith(
       updatedAt: now,

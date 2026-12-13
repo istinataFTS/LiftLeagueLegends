@@ -214,10 +214,12 @@ void main() {
             mode: MuscleMapMode.fatigue,
           ),
           _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
-          // after period change, volume is restored
+          // after period change, volume is restored; the fatigue figure
+          // stays on screen until the new period is ready
           const MuscleVisualLoading(
             TimePeriod.today,
             mode: MuscleMapMode.volume,
+            previousMuscleData: _weekData,
           ),
           _isLoaded(period: TimePeriod.today, mode: MuscleMapMode.volume),
         ],
@@ -273,6 +275,7 @@ void main() {
           const MuscleVisualLoading(
             TimePeriod.month,
             mode: MuscleMapMode.volume,
+            previousMuscleData: _weekData,
           ),
           _isLoaded(period: TimePeriod.month, mode: MuscleMapMode.volume),
         ],
@@ -305,6 +308,7 @@ void main() {
           const MuscleVisualLoading(
             TimePeriod.month,
             mode: MuscleMapMode.fatigue,
+            previousMuscleData: _weekData,
           ),
           _isLoaded(period: TimePeriod.month, mode: MuscleMapMode.fatigue),
         ],
@@ -344,6 +348,7 @@ void main() {
           const MuscleVisualLoading(
             TimePeriod.month,
             mode: MuscleMapMode.volume,
+            previousMuscleData: _weekData,
           ),
           _isLoaded(period: TimePeriod.month, mode: MuscleMapMode.volume),
           _isLoaded(period: TimePeriod.month, mode: MuscleMapMode.fatigue),
@@ -393,7 +398,8 @@ void main() {
           // Load once to populate cache (fatigue = week)
           bloc.add(const LoadMuscleVisualsEvent(TimePeriod.week));
           await Future<void>.delayed(Duration.zero);
-          // Refresh clears cache and reloads
+          // Refresh clears cache and reloads; the loaded figure stays on
+          // screen while it does
           bloc.add(const RefreshVisualsEvent());
         },
         expect: () => [
@@ -405,10 +411,107 @@ void main() {
           const MuscleVisualLoading(
             TimePeriod.week,
             mode: MuscleMapMode.fatigue,
+            previousMuscleData: _weekData,
           ),
           _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
         ],
         verify: (_) => verify(() => mockGet(TimePeriod.week)).called(2),
+      );
+    });
+
+    group('keeps the last figure on screen while reloading', () {
+      const MuscleVisualData refreshedQuads = MuscleVisualData(
+        muscleGroup: 'quads',
+        totalStimulus: 4.0,
+        threshold: 5.0,
+        visualIntensity: 0.8,
+        bucket: MuscleVisualBucket.heavy,
+        coverageState: MuscleVisualCoverageState.partial,
+        aggregationMode: MuscleVisualAggregationMode.rollingWeeklyLoad,
+        visibleSurfaces: {MuscleVisualSurface.front},
+        overflowAmount: 0.0,
+        hasTrained: true,
+      );
+      const Map<String, MuscleVisualData> refreshedData =
+          <String, MuscleVisualData>{'quads': refreshedQuads};
+
+      void stubWeekThenRefreshed() {
+        var calls = 0;
+        when(() => mockGet(TimePeriod.week)).thenAnswer((_) async {
+          calls++;
+          return Right(calls == 1 ? _weekData : refreshedData);
+        });
+      }
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'RefreshVisualsEvent carries the figure on screen into Loading',
+        build: buildBloc,
+        setUp: stubWeekThenRefreshed,
+        act: (bloc) async {
+          bloc.add(const LoadMuscleVisualsEvent(TimePeriod.week));
+          await Future<void>.delayed(Duration.zero);
+          bloc.add(const RefreshVisualsEvent());
+        },
+        expect: () => [
+          const MuscleVisualLoading(
+            TimePeriod.week,
+            mode: MuscleMapMode.fatigue,
+          ),
+          _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
+          const MuscleVisualLoading(
+            TimePeriod.week,
+            mode: MuscleMapMode.fatigue,
+            previousMuscleData: _weekData,
+          ),
+          _isLoaded(
+            period: TimePeriod.week,
+            data: refreshedData,
+            mode: MuscleMapMode.fatigue,
+          ),
+        ],
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'ClearCacheEvent (post-sync) carries the figure on screen into Loading',
+        build: buildBloc,
+        setUp: stubWeekThenRefreshed,
+        act: (bloc) async {
+          bloc.add(const LoadMuscleVisualsEvent(TimePeriod.week));
+          await Future<void>.delayed(Duration.zero);
+          bloc.add(const ClearCacheEvent());
+        },
+        expect: () => [
+          const MuscleVisualLoading(
+            TimePeriod.week,
+            mode: MuscleMapMode.fatigue,
+          ),
+          _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
+          const MuscleVisualLoading(
+            TimePeriod.week,
+            mode: MuscleMapMode.fatigue,
+            previousMuscleData: _weekData,
+          ),
+          _isLoaded(
+            period: TimePeriod.week,
+            data: refreshedData,
+            mode: MuscleMapMode.fatigue,
+          ),
+        ],
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'the very first load has no previous figure',
+        build: buildBloc,
+        setUp: stubWeekThenRefreshed,
+        act: (bloc) => bloc.add(const LoadMuscleVisualsEvent(TimePeriod.week)),
+        expect: () => [
+          isA<MuscleVisualLoading>().having(
+            (s) => s.previousMuscleData,
+            'previousMuscleData',
+            isNull,
+          ),
+          _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
+        ],
       );
     });
 

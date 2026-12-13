@@ -3,6 +3,7 @@ import 'package:dartz/dartz.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../core/time/clock.dart';
 import '../../../../core/time/system_clock.dart';
+import '../../../../core/utils/calendar_day.dart';
 import '../../../../domain/entities/nutrition_log.dart';
 import '../../../../domain/repositories/app_session_repository.dart';
 import '../../../../domain/services/muscle_load_resolver.dart';
@@ -81,16 +82,19 @@ class LoadHomeDashboardData {
     final now = _clock.now();
     final weekStart = now.subtract(Duration(days: now.weekday - 1));
     final startDate = DateTime(weekStart.year, weekStart.month, weekStart.day);
+    // Inclusive end of today, so a set dated later today (another device's
+    // clock running ahead) still counts toward this week.
+    final endDate = CalendarDay.endOfDay(now);
 
     final countsResult = await _muscleLoadResolver.getSetCountsByMuscle(
       userId: userId,
       start: startDate,
-      end: now,
+      end: endDate,
     );
     final totalResult = await _muscleLoadResolver.getTotalSetCount(
       userId: userId,
       start: startDate,
-      end: now,
+      end: endDate,
     );
 
     return _WeeklyMuscleLoad(

@@ -7,6 +7,8 @@ import '../../core/sync/sync_orchestrator.dart';
 import '../../features/history/history.dart';
 import '../../features/home/application/home_bloc.dart';
 import '../../features/home/application/muscle_visual_bloc.dart';
+import '../../features/library/application/exercise_bloc.dart';
+import '../../features/library/application/meal_bloc.dart';
 import '../../features/log/log.dart';
 import '../../injection/injection_container.dart' as di;
 
@@ -50,6 +52,13 @@ class _SyncCompletionListenerState extends State<SyncCompletionListener> {
       context.read<HomeBloc>().add(const RefreshHomeDataEvent());
       context.read<HistoryBloc>().add(const RefreshCurrentMonthEvent());
       context.read<WorkoutBloc>().add(const RefreshWeeklySetsEvent());
+      // Screens read only the phone's copy, so these are how pulled rows
+      // reach the Log and Library screens. Each refresh keeps the current
+      // content on screen (no loading state) and does nothing until that
+      // screen has loaded once.
+      context.read<NutritionLogBloc>().add(const RefreshCurrentDayLogsEvent());
+      context.read<ExerciseBloc>().add(const RefreshExercisesEvent());
+      context.read<MealBloc>().add(const RefreshMealsEvent());
     });
   }
 

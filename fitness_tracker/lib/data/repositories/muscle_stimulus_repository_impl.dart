@@ -119,6 +119,19 @@ class MuscleStimulusRepositoryImpl implements MuscleStimulusRepository {
   }
 
   @override
+  Future<Either<Failure, Map<String, double>>> getTotalVolumeByMuscle({
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    return RepositoryGuard.run(() async {
+      return localDataSource.getTotalVolumeByMuscle(
+        startDate: startDate,
+        endDate: endDate,
+      );
+    });
+  }
+
+  @override
   Future<Either<Failure, void>> deleteOlderThan(DateTime date) {
     return RepositoryGuard.run(() async {
       await localDataSource.deleteOlderThan(date);
@@ -136,6 +149,19 @@ class MuscleStimulusRepositoryImpl implements MuscleStimulusRepository {
   Future<Either<Failure, void>> clearStimulusForUser(String userId) {
     return RepositoryGuard.run(() async {
       await localDataSource.clearStimulusForUser(userId);
+    });
+  }
+
+  @override
+  Future<Either<Failure, void>> replaceStimulusForUser(
+    String userId,
+    List<MuscleStimulus> records,
+  ) {
+    return RepositoryGuard.run(() async {
+      await localDataSource.replaceStimulusForUser(
+        userId,
+        records.map(MuscleStimulusModel.fromEntity).toList(),
+      );
     });
   }
 }
