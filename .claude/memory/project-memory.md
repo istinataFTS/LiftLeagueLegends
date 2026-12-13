@@ -55,11 +55,11 @@ It carries #221 (squash `2546872`) and #222, so `main` now has:
   (`KNOWN_ISSUES.md` `kept-alive-log-tabs-must-not-cache-today`).
 
 The phone has the release build from `c288492` (same app code as `main`),
-installed 2026-12-08. CI on `cd6a2ff` was still running on 2026-12-13;
-check it.
+installed 2026-12-08. CI on `cd6a2ff` passed on 2026-12-13.
 
 Branch new work from an up-to-date `main` (`git checkout main && git pull`).
-The old feature branches are all merged.
+Every other branch on GitHub is merged: through its own PR, or (for
+`perf/rendering-smoothness`) inside `feat/boot-animation`.
 
 Next steps:
 - about 29 ms UI freeze once per sync (the stimulus rebuild plus bloc
@@ -78,7 +78,10 @@ bring it back, so it is frozen, not abandoned.
 - **Gone:** all voice code, tests, packages, microphone/speech permissions,
   wake-word models, the four Edge Functions (`voice-chat`, `voice-stt`,
   `voice-transcribe`, `voice-tts`) and the `voice_sessions` /
-  `voice_usage_log` tables on the live project. The last repo leftovers
+  `voice_usage_log` tables on the live project (checked 2026-12-08). The
+  two database functions the cleanup script was also meant to drop,
+  `voice_session_append_turn` and `global_voice_spend_since`, were never
+  checked; drop them by hand if they are still there. The last repo leftovers
   (README text, `tool/wake_words/`, `supabase/ops/drop_voice_schema.sql`,
   the 16 `voice` branches) were cleared on 2026-12-13.
 - **Restart point:** tag `voice-frozen` (`44de450`, 2026-08-08). Two voice
@@ -162,7 +165,6 @@ bring it back, so it is frozen, not abandoned.
   prints only in debug builds (`kDebugMode` in `AppLogger._log`);
   `--dart-define=ENABLE_DEBUG_LOGS=true` doesn't change that — it only
   gates a few call sites, such as the seeding logs.
-
 - **Raster-thread traces:** start a profile build with
   `--ez trace-systrace true` and record with atrace; that is how the
   stretch overscroll showed up as one 23–53 ms `Canvas::saveLayer`.

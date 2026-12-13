@@ -4,8 +4,10 @@ This directory holds the Postgres schema, migrations, and one-off
 maintenance scripts for the app's Supabase backend. There are no Edge
 Functions here — the voice bot that used to live in `functions/` was
 removed in Spec A, along with its migrations, tables, and functions. The
-one-off script that dropped those tables from the live project has been run
-and deleted; the last version with the voice bot is the `voice-frozen` tag.
+live project no longer has the voice tables, so the one-off script that
+dropped them was deleted. If the `voice_session_append_turn` or
+`global_voice_spend_since` database functions are still there, drop them by
+hand. The last version with the voice bot is the `voice-frozen` tag.
 
 ## Contents
 
