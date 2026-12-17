@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-13.
+machines. Last updated: 2026-12-18.
 
 ## Working with the user
 
@@ -26,6 +26,20 @@ machines. Last updated: 2026-12-13.
   missed ("better", then "worse again") until frame timing, a frame-by-frame
   recording and a temporary log on the phone showed the real cause. See
   "Debugging on the phone" below.
+
+## The game pivot (started 2026-12-13)
+
+The app is becoming a competitive points game. Every rule agreed in chat so
+far is in the appendix of
+`docs/superpowers/specs/2026-12-18-game-shell-design.md`. Build order:
+1. game interface shell (branch `feat/game-shell`, done, not yet pushed);
+2. profile basics (body weight, picture, username search, wall of honors);
+3. new fatigue model (the per-set formula is parked for research);
+4. set classification, scoring and loadouts for one player;
+5. parties, matchmaking and two-week competitions on the server;
+6. global leaderboards and six-month seasons.
+
+Still open: when hidden points are revealed, and the trainers' bonuses.
 
 ## Where the work stands
 
