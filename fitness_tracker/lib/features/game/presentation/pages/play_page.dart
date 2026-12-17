@@ -32,7 +32,10 @@ class PlayPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(GameStrings.noCompetition, style: LiftText.titleMedium),
+              const Text(
+                GameStrings.noCompetition,
+                style: LiftText.titleMedium,
+              ),
               const SizedBox(height: 4),
               Text(
                 GameStrings.competitionLength,

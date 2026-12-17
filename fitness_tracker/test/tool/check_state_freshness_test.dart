@@ -50,7 +50,7 @@ String _topFp(Map<String, String> featureFps) {
 // ---------------------------------------------------------------------------
 
 /// Builds a complete, valid FakeRepoView for the pass-case test.
-/// Seven features, one source file each, matching fingerprints.
+/// Eight features, one source file each, matching fingerprints.
 (FakeRepoView, String) _buildPassRepo() {
   // ── Source files ──────────────────────────────────────────────────────────
   final sourceFiles = <String, String>{
@@ -58,6 +58,8 @@ String _topFp(Map<String, String> featureFps) {
         'class SignInCubit extends Cubit<SignInState> {}\n'
         'class SignUpCubit extends Cubit<SignUpState> {}\n'
         'class OtpVerificationCubit extends Cubit<OtpState> {}\n',
+    'lib/features/game/presentation/pages/play_page.dart':
+        'class PlayPage extends StatelessWidget {}\n',
     'lib/features/history/presentation/bloc/history_bloc.dart':
         'class HistoryBloc extends Bloc<HistoryEvent, HistoryState> {}\n',
     'lib/features/home/application/home_bloc.dart':
@@ -186,6 +188,15 @@ String _topFp(Map<String, String> featureFps) {
     tables: [],
   );
 
+  final gameFp = _featureFp(
+    files: ['lib/features/game/presentation/pages/play_page.dart'],
+    classes: ['PlayPage'],
+    repositories: [],
+    useCases: [],
+    injectionModule: [],
+    tables: [],
+  );
+
   final settingsFp = _featureFp(
     files: ['lib/features/settings/application/app_settings_cubit.dart'],
     classes: ['AppSettingsCubit'],
@@ -197,6 +208,7 @@ String _topFp(Map<String, String> featureFps) {
 
   final featureFps = {
     'auth': authFp,
+    'game': gameFp,
     'history': historyFp,
     'home': homeFp,
     'library': libraryFp,
@@ -310,6 +322,17 @@ String _topFp(Map<String, String> featureFps) {
         'notes': '',
         'fingerprint': profileFp,
       },
+      'game': {
+        'summary': 'Game pages.',
+        'paths': ['lib/features/game/'],
+        'blocs': [],
+        'repositories': [],
+        'useCases': [],
+        'injectionModule': [],
+        'tables': [],
+        'notes': '',
+        'fingerprint': gameFp,
+      },
       'settings': {
         'summary': 'App settings.',
         'paths': ['lib/features/settings/'],
@@ -339,7 +362,7 @@ void main() {
   group('StateFreshnessChecker', () {
     // ── Pass ─────────────────────────────────────────────────────────────────
     test(
-      'pass — all seven features consistent with source, fingerprints match',
+      'pass — all eight features consistent with source, fingerprints match',
       () async {
         final (repo, _) = _buildPassRepo();
         final checker = StateFreshnessChecker(repo);

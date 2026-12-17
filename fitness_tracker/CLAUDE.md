@@ -115,7 +115,7 @@ Before starting any of the recurring tasks below, read the matching playbook in 
 
 ## Codebase map
 
-Before exploring the codebase, read [`.claude/memory/state.json`](.claude/memory/state.json). It lists every feature (`home`, `log`, `history`, `library`, `profile`, `settings`, `auth`) with its BLoC class names, repository interfaces, use case files, injection module path, and database tables. Loading this file first eliminates the exploration phase for common questions about feature wiring.
+Before exploring the codebase, read [`.claude/memory/state.json`](.claude/memory/state.json). It lists every feature (`home`, `log`, `history`, `library`, `profile`, `settings`, `auth`, `game`) with its BLoC class names, repository interfaces, use case files, injection module path, and database tables. Loading this file first eliminates the exploration phase for common questions about feature wiring.
 
 **If you change feature wiring** (add a BLoC, rename a use case, add a table, change an injection module), update `state.json` in the same PR. `tool/check_state_freshness.dart` runs as a CI step after `check_conventions` and fails the build if any per-feature fingerprint is stale. Run it locally to get the expected fingerprint values to paste in:
 
@@ -228,7 +228,11 @@ SQLite via `sqflite`. Current schema version: **27**. Migration history is docum
 
 ### Feature list
 
-`home`, `log` (workout + nutrition), `history`, `library` (exercises + meals), `profile`, `settings`, `auth` (sign-in, sign-up, OTP — sign-in is required to use the app; there is no guest mode. After the first sign-in the app opens and works offline).
+`home`, `log` (workout + nutrition), `history`, `library` (exercises + meals), `profile`, `settings`, `auth` (sign-in, sign-up, OTP — sign-in is required to use the app; there is no guest mode. After the first sign-in the app opens and works offline), `game` (Play, Loadout, Leaderboards, Players — static pages for now).
+
+### App shell
+
+`BottomNavigation` (`lib/presentation/navigation/`) holds two interfaces side by side in a `PageView`: Training (Home, Log, History, Library, Profile) and Game. A horizontal swipe or the `TRAINING · GAME` row at the top (`InterfaceIndicator`) switches interface; back on Game returns to Training. Each interface is an `InterfaceShell` with its own `LiftBottomNav`: pages are reached from the bar only, built on first open, kept mounted out of sight, and faded in. Bar destinations live in `ShellDestinations`.
 
 ### CI
 
