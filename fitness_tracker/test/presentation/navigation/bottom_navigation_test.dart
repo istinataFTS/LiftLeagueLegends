@@ -5,6 +5,7 @@ import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
+import 'package:fitness_tracker/features/game/game.dart';
 import 'package:fitness_tracker/features/history/history.dart';
 import 'package:fitness_tracker/features/home/home.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
@@ -287,10 +288,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
-    expect(
-      tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex,
-      0,
-    );
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
   });
 
   FixedScrollMetrics metricsFor({
@@ -1065,4 +1063,105 @@ void main() {
       verify(() => exerciseBloc.add(LoadExercisesEvent())).called(2);
     },
   );
+
+  group('two interfaces', () {
+    Future<void> swipe(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    int selectedTab(WidgetTester tester) =>
+        tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex;
+
+    testWidgets('swiping left opens the game on Play', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await swipe(tester, -400);
+
+      expect(find.byType(PlayPage), findsOneWidget);
+      expect(find.text('PLAY'), findsOneWidget);
+      expect(find.text('HOME'), findsNothing);
+    });
+
+    testWidgets('swiping right returns to training on the page it was on', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await tester.tap(find.text('HISTORY'));
+      await tester.pump();
+
+      await swipe(tester, -400);
+      await swipe(tester, 400);
+
+      expect(find.byType(HistoryPage), findsOneWidget);
+      expect(selectedTab(tester), 2);
+    });
+
+    testWidgets('the game remembers its page', (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await swipe(tester, 400);
+      await swipe(tester, -400);
+
+      expect(find.byType(PlayersPage), findsOneWidget);
+      expect(selectedTab(tester), 3);
+    });
+
+    testWidgets('tapping GAME and TRAINING at the top switches interface', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await tester.tap(find.text('GAME'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(PlayPage), findsOneWidget);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(HomePage), findsOneWidget);
+    });
+
+    testWidgets('back on the game returns to training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+
+      final bool handled = await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(handled, isTrue);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(BottomNavigation), findsOneWidget);
+    });
+
+    testWidgets('back on training is left to the app', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      final PopScope<Object?> scope = tester.widget<PopScope<Object?>>(
+        find.descendant(
+          of: find.byType(BottomNavigation),
+          matching: find.byType(PopScope<Object?>),
+        ),
+      );
+      expect(scope.canPop, isTrue);
+    });
+  });
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/constants/app_strings.dart';
 import '../../domain/entities/app_settings.dart';
+import '../../features/game/game.dart';
 import '../../features/history/history.dart';
 import '../../features/home/home.dart';
 import '../../features/library/application/exercise_bloc.dart';
@@ -11,12 +13,20 @@ import '../../features/log/application/nutrition_log_bloc.dart';
 import '../../features/log/presentation/pages/log_page.dart';
 import '../../features/profile/profile.dart';
 import '../../features/settings/presentation/settings_scope.dart';
+import 'interface_indicator.dart';
 import 'interface_shell.dart';
 import 'shell_destinations.dart';
 
-/// The app shell: the training interface — Home, Log, History, Library,
-/// Profile — in an [InterfaceShell], with the data each page needs loaded
-/// as the bar opens it.
+/// The app shell: two interfaces side by side, switched by a horizontal
+/// swipe or the `TRAINING · GAME` row at the top.
+///
+/// - **Training** (left): Home, Log, History, Library, Profile, with the
+///   data each page needs loaded as the bar opens it.
+/// - **Game** (right): Play, Loadout, Leaderboards, Players.
+///
+/// Each is an [InterfaceShell] with its own bar; inside an interface only
+/// the bar changes page. Both stay alive while the other is shown, so each
+/// comes back on the page it was left on. Back on Game returns to Training.
 class BottomNavigation extends StatefulWidget {
   const BottomNavigation({super.key});
 
@@ -31,7 +41,38 @@ class _BottomNavigationState extends State<BottomNavigation> {
   static const int _libraryTabIndex = 3;
   static const int _profileTabIndex = 4;
 
+  static const int _trainingInterface = 0;
+  static const int _gameInterface = 1;
+
+  /// The same motion the bar used for a move between two pages.
+  static const Duration _interfaceMotion = Duration(milliseconds: 260);
+
+  final PageController _interfaceController = PageController();
+
+  /// The interface a swipe last settled on.
+  int _interface = _trainingInterface;
+
   bool _didRequestNutritionLogData = false;
+
+  @override
+  void dispose() {
+    _interfaceController.dispose();
+    super.dispose();
+  }
+
+  void _showInterface(int index) {
+    if (!_interfaceController.hasClients) return;
+    _interfaceController.animateToPage(
+      index,
+      duration: _interfaceMotion,
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  void _onInterfaceChanged(int index) {
+    if (_interface == index) return;
+    setState(() => _interface = index);
+  }
 
   void _initializeTabIfNeeded(int index) {
     switch (index) {
@@ -129,12 +170,95 @@ class _BottomNavigationState extends State<BottomNavigation> {
     }
   }
 
+  Widget _buildGamePage(BuildContext context, int index) {
+    switch (index) {
+      case 0:
+        return const PlayPage();
+      case 1:
+        return const LoadoutPage();
+      case 2:
+        return const LeaderboardsPage();
+      case 3:
+        return const PlayersPage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return InterfaceShell(
-      destinations: ShellDestinations.training,
-      pageBuilder: _buildTrainingPage,
-      onPageEntered: _initializeTabIfNeeded,
+    return PopScope<Object?>(
+      canPop: _interface == _trainingInterface,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop) _showInterface(_trainingInterface);
+      },
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: <Widget>[
+            SafeArea(
+              bottom: false,
+              child: InterfaceIndicator(
+                controller: _interfaceController,
+                labels: const <String>[
+                  AppStrings.interfaceTraining,
+                  AppStrings.interfaceGame,
+                ],
+                onSelected: _showInterface,
+              ),
+            ),
+            Expanded(
+              // The row above has taken the status bar's room.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: PageView(
+                  controller: _interfaceController,
+                  onPageChanged: _onInterfaceChanged,
+                  children: <Widget>[
+                    _KeepAlivePage(
+                      child: InterfaceShell(
+                        destinations: ShellDestinations.training,
+                        pageBuilder: _buildTrainingPage,
+                        onPageEntered: _initializeTabIfNeeded,
+                      ),
+                    ),
+                    _KeepAlivePage(
+                      child: InterfaceShell(
+                        key: const ValueKey<int>(_gameInterface),
+                        destinations: ShellDestinations.game,
+                        pageBuilder: _buildGamePage,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+}
+
+/// Keeps an interface's `State` alive while the [PageView] shows the other.
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
