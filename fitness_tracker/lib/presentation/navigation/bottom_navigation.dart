@@ -15,6 +15,7 @@ import '../../features/log/presentation/pages/log_page.dart';
 import '../../features/profile/profile.dart';
 import '../../features/settings/presentation/settings_scope.dart';
 import 'lift_bottom_nav.dart';
+import 'shell_destinations.dart';
 
 /// The five-destination app shell.
 ///
@@ -454,6 +455,7 @@ class _BottomNavigationState extends State<BottomNavigation>
       // under it stays covered while the row is away — see
       // `LiftBottomNav.visibility`.
       bottomNavigationBar: LiftBottomNav(
+        destinations: ShellDestinations.training,
         selectedIndex: _selectedIndex,
         onTap: _onItemTapped,
         visibility: _barController,

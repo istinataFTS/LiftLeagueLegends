@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/constants/app_strings.dart';
 import '../../core/themes/lift_theme.dart';
 import '../shared/widgets/lift_tab_selector.dart';
 
@@ -33,13 +32,20 @@ import '../shared/widgets/lift_tab_selector.dart';
 /// Icons stay: five destinations at this width leave too little room for the
 /// label to carry the tab alone, and unlike the three-way Log selector these
 /// are places, not modes of one page.
+///
+/// Each interface (training, game) has its own bar with its own
+/// [destinations].
 class LiftBottomNav extends StatelessWidget {
   const LiftBottomNav({
+    required this.destinations,
     required this.selectedIndex,
     required this.onTap,
     this.visibility,
     super.key,
   });
+
+  /// One interface's destinations, in bar order — see `ShellDestinations`.
+  final List<LiftNavDestination> destinations;
 
   final int selectedIndex;
   final ValueChanged<int> onTap;
@@ -68,40 +74,12 @@ class LiftBottomNav extends StatelessWidget {
     end: Offset.zero,
   );
 
-  static const List<_NavDestination> _destinations = <_NavDestination>[
-    _NavDestination(
-      label: AppStrings.navHome,
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home,
-    ),
-    _NavDestination(
-      label: AppStrings.navLog,
-      icon: Icons.add_circle_outline,
-      activeIcon: Icons.add_circle,
-    ),
-    _NavDestination(
-      label: AppStrings.navHistory,
-      icon: Icons.history_outlined,
-      activeIcon: Icons.history,
-    ),
-    _NavDestination(
-      label: AppStrings.navLibrary,
-      icon: Icons.library_books_outlined,
-      activeIcon: Icons.library_books,
-    ),
-    _NavDestination(
-      label: AppStrings.navProfile,
-      icon: Icons.person_outline,
-      activeIcon: Icons.person,
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final Widget row = SizedBox(
       height: rowHeight,
       child: Row(
-        children: List<Widget>.generate(_destinations.length, (int i) {
+        children: List<Widget>.generate(destinations.length, (int i) {
           return Expanded(child: _buildItem(i));
         }),
       ),
@@ -137,7 +115,7 @@ class LiftBottomNav extends StatelessWidget {
   }
 
   Widget _buildItem(int index) {
-    final _NavDestination destination = _destinations[index];
+    final LiftNavDestination destination = destinations[index];
     final bool active = index == selectedIndex;
     final Color foreground = active
         ? LiftColors.actionTint
@@ -215,8 +193,9 @@ class _ScreenGround extends StatelessWidget {
   }
 }
 
-class _NavDestination {
-  const _NavDestination({
+/// One tab of a [LiftBottomNav].
+class LiftNavDestination {
+  const LiftNavDestination({
     required this.label,
     required this.icon,
     required this.activeIcon,
