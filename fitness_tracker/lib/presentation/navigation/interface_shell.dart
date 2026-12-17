@@ -100,6 +100,9 @@ class _InterfaceShellState extends State<InterfaceShell>
     }
 
     widget.onPageEntered?.call(index);
+    // The page left stays mounted out of sight; a field focused on it would
+    // keep the keyboard up and take the typing.
+    FocusManager.instance.primaryFocus?.unfocus();
 
     setState(() {
       _selectedIndex = index;

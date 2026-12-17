@@ -143,14 +143,21 @@ class LiftBottomNav extends StatelessWidget {
               color: foreground,
             ),
             const SizedBox(height: 5),
-            Text(
-              destination.label.toUpperCase(),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: LiftText.labelMedium.copyWith(
-                color: foreground,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            // A label wider than its tab — LEADERBOARDS on a 360dp phone —
+            // shrinks to fit rather than losing its last letters.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  destination.label.toUpperCase(),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: LiftText.labelMedium.copyWith(
+                    color: foreground,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
             const Spacer(),

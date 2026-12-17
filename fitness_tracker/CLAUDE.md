@@ -232,7 +232,7 @@ SQLite via `sqflite`. Current schema version: **27**. Migration history is docum
 
 ### App shell
 
-`BottomNavigation` (`lib/presentation/navigation/`) holds two interfaces side by side in a `PageView`: Training (Home, Log, History, Library, Profile) and Game. A horizontal swipe or the `TRAINING · GAME` row at the top (`InterfaceIndicator`) switches interface; back on Game returns to Training. Each interface is an `InterfaceShell` with its own `LiftBottomNav`: pages are reached from the bar only, built on first open, kept mounted out of sight, and faded in. Bar destinations live in `ShellDestinations`.
+`BottomNavigation` (`lib/presentation/navigation/`) holds two interfaces side by side in a `PageView`: Training (Home, Log, History, Library, Profile) and Game. A horizontal swipe or the `TRAINING · GAME` row at the top (`InterfaceIndicator`) switches interface; back on Game returns to Training. Each interface is an `InterfaceShell` with its own `LiftBottomNav`: pages are reached from the bar only, built on first open, kept mounted out of sight, and faded in. Changing page or interface drops keyboard focus (a field focused on a hidden page kept the typing and scrolled the interfaces to its caret). The Game interface has its own `ScaffoldMessenger` so its snackbars don't show over Training; Training keeps the app's, which dialogs and sheets report to. Bar destinations live in `ShellDestinations`.
 
 ### CI
 

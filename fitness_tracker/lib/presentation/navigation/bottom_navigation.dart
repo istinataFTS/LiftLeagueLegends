@@ -42,7 +42,6 @@ class _BottomNavigationState extends State<BottomNavigation> {
   static const int _profileTabIndex = 4;
 
   static const int _trainingInterface = 0;
-  static const int _gameInterface = 1;
 
   /// The same motion the bar used for a move between two pages.
   static const Duration _interfaceMotion = Duration(milliseconds: 260);
@@ -61,6 +60,7 @@ class _BottomNavigationState extends State<BottomNavigation> {
   }
 
   void _showInterface(int index) {
+    _releaseKeyboard();
     if (!_interfaceController.hasClients) return;
     _interfaceController.animateToPage(
       index,
@@ -71,8 +71,14 @@ class _BottomNavigationState extends State<BottomNavigation> {
 
   void _onInterfaceChanged(int index) {
     if (_interface == index) return;
+    _releaseKeyboard();
     setState(() => _interface = index);
   }
+
+  /// The interface left stays alive out of sight. A field still focused on
+  /// it kept the keyboard up and took the typing, and each keystroke scrolled
+  /// the interfaces part-way to bring its hidden caret into view.
+  void _releaseKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
   void _initializeTabIfNeeded(int index) {
     switch (index) {
@@ -224,10 +230,16 @@ class _BottomNavigationState extends State<BottomNavigation> {
                       ),
                     ),
                     _KeepAlivePage(
-                      child: InterfaceShell(
-                        key: const ValueKey<int>(_gameInterface),
-                        destinations: ShellDestinations.game,
-                        pageBuilder: _buildGamePage,
+                      // The game's own messenger: sharing the app's put a
+                      // game page's message over Training as well, since a
+                      // messenger shows its message in every top-level
+                      // Scaffold it serves. Training keeps the app's, which
+                      // dialogs and sheets pushed above the shell report to.
+                      child: ScaffoldMessenger(
+                        child: InterfaceShell(
+                          destinations: ShellDestinations.game,
+                          pageBuilder: _buildGamePage,
+                        ),
                       ),
                     ),
                   ],

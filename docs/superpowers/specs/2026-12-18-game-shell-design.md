@@ -40,6 +40,16 @@ pages so the layout can be felt on the phone.
    behaves as today.
 8. **Hide-on-scroll** keeps working per interface: scrolling down a page hides
    that interface's navbar, scrolling up brings it back.
+9. **Keyboard focus is let go** whenever the interface or the page changes
+   (found in stress testing: a field left focused on the hidden side kept
+   the keyboard and the typing, and each keystroke dragged the interfaces
+   part-way to show its caret).
+10. **Messages stay on their side.** The Game interface has its own
+    snackbar messenger, so a game page's "Coming soon" does not also show
+    over Training. Training keeps the app's messenger, which dialogs and
+    sheets pushed above the shell report to.
+11. **Long navbar labels shrink to fit** narrow phones (LEADERBOARDS lost its
+    last letter at 360 dp).
 
 ## Game pages (static, no logic)
 

@@ -93,6 +93,26 @@ void main() {
       expect(find.text('SQUAT'), findsOneWidget);
     });
 
+    testWidgets('each lift has its own standings', (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject(const LeaderboardsPage()));
+      await tester.tap(find.text('HEAVY LIFTING'));
+      await tester.pump();
+      expect(find.text('205 kg'), findsOneWidget);
+
+      await tester.tap(find.text('DEADLIFT'));
+      await tester.pump();
+      expect(find.text('330 kg'), findsOneWidget);
+      expect(find.text('205 kg'), findsNothing);
+
+      // Back to points and again to heavy lifting: the lift picked stays.
+      await tester.tap(find.text('POINTS'));
+      await tester.pump();
+      expect(find.text('12480 pts'), findsOneWidget);
+      await tester.tap(find.text('HEAVY LIFTING'));
+      await tester.pump();
+      expect(find.text('330 kg'), findsOneWidget);
+    });
+
     testWidgets('the rows say they are sample data', (
       WidgetTester tester,
     ) async {

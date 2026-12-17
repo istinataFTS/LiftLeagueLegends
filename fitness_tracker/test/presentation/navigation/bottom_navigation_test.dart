@@ -1163,5 +1163,119 @@ void main() {
       );
       expect(scope.canPop, isTrue);
     });
+
+    // A field left focused on the side swiped away kept the keyboard up and
+    // took the typing; each keystroke then scrolled the interfaces part-way
+    // to bring its hidden caret into view.
+    testWidgets('switching interface lets go of the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(
+        tester.binding.focusManager.primaryFocus?.context?.widget,
+        isNot(isA<EditableText>()),
+      );
+    });
+
+    testWidgets('changing page from the bar lets go of the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+
+      await tester.tap(find.text('PLAY'));
+      await tester.pump();
+
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    // Both interfaces' Scaffolds used to share the app's messenger, so a
+    // game page's "Coming soon" also showed over Home.
+    testWidgets('a game message does not show on training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('SOLO MATCH'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(find.text('Coming soon'), findsOneWidget);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.text('Coming soon'), findsNothing);
+    });
+
+    testWidgets('a loadout pick survives a trip to training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('LOADOUT'));
+      await tester.pump();
+      await tester.tap(find.text('Mike Mentzer'));
+      await tester.pump();
+
+      await swipe(tester, 400);
+      await swipe(tester, -400);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('loadout-Mike Mentzer')),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    // Each interface has its own bar: hiding one must not hide the other.
+    testWidgets('scrolling a game page hides only the game bar', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+
+      final BuildContext play = tester.element(find.byType(PlayPage));
+      final FixedScrollMetrics metrics = metricsFor();
+      UserScrollNotification(
+        metrics: metrics,
+        context: play,
+        direction: ScrollDirection.reverse,
+      ).dispatch(play);
+      ScrollUpdateNotification(
+        metrics: metrics,
+        context: play,
+        scrollDelta: 40,
+      ).dispatch(play);
+      await settleBar(tester);
+      expect(barShown(tester), 0);
+
+      await swipe(tester, 400);
+      expect(barShown(tester), 1);
+    });
   });
 }
