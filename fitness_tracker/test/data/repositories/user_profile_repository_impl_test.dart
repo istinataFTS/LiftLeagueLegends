@@ -177,6 +177,32 @@ void main() {
       ).called(1);
     });
 
+    test('announces the signed-in user\'s saved profile', () async {
+      final UserProfile saved = profile.copyWith(avatarUrl: 'https://a/b.jpg');
+      when(
+        () => mockRemote.upsertProfile(profile),
+      ).thenAnswer((_) async => saved);
+      final Future<UserProfile> announced = sut.watchOwnProfile().first;
+
+      await sut.upsertProfile(profile);
+
+      expect(await announced, saved);
+    });
+
+    test('does not announce another user\'s profile', () async {
+      when(
+        () => mockRemote.upsertProfile(otherProfile),
+      ).thenAnswer((_) async => otherProfile);
+      final List<UserProfile> announced = <UserProfile>[];
+      final sub = sut.watchOwnProfile().listen(announced.add);
+
+      await sut.upsertProfile(otherProfile);
+      await pumpEventQueue();
+
+      expect(announced, isEmpty);
+      await sub.cancel();
+    });
+
     test('returns Left(failure) on AuthSyncException', () async {
       when(
         () => mockRemote.upsertProfile(profile),

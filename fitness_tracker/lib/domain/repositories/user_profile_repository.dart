@@ -21,6 +21,11 @@ abstract class UserProfileRepository {
   /// copy belongs to a different user. Never touches the network.
   Future<Either<Failure, UserProfile?>> getCachedProfile(String userId);
 
+  /// The signed-in user's own profile each time it is saved, so every
+  /// screen showing it (Training's Profile, the Game's Career) stays in step
+  /// when one of them changes it.
+  Stream<UserProfile> watchOwnProfile();
+
   /// Returns profiles whose username contains [query] (case-insensitive).
   /// Results are limited to [limit] entries (default 20).
   Future<Either<Failure, List<UserProfileSummary>>> searchByUsername(

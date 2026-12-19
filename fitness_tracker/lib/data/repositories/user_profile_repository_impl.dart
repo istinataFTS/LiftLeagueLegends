@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 
 import '../../core/constants/app_metadata_keys.dart';
@@ -12,7 +14,7 @@ import '../datasources/remote/user_profile_remote_datasource.dart';
 import '../dtos/supabase/supabase_user_profile_dto.dart';
 
 class UserProfileRepositoryImpl implements UserProfileRepository {
-  const UserProfileRepositoryImpl({
+  UserProfileRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
   });
@@ -22,6 +24,10 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   /// Holds the phone copy of the signed-in user's own profile
   /// ([AppMetadataKeys.cachedUserProfile]) so the profile renders offline.
   final AppMetadataLocalDataSource localDataSource;
+
+  /// Lives as long as the app: the repository is a lazy singleton.
+  final StreamController<UserProfile> _ownProfileSaved =
+      StreamController<UserProfile>.broadcast();
 
   @override
   Future<Either<Failure, UserProfile?>> getProfile(String userId) {
@@ -44,7 +50,7 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   Future<Either<Failure, UserProfile>> upsertProfile(UserProfile profile) {
     return RepositoryGuard.run(() async {
       final UserProfile saved = await remoteDataSource.upsertProfile(profile);
-      await _cacheIfSignedInUser(saved);
+      if (await _cacheIfSignedInUser(saved)) _ownProfileSaved.add(saved);
       return saved;
     });
   }
@@ -71,6 +77,9 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   }
 
   @override
+  Stream<UserProfile> watchOwnProfile() => _ownProfileSaved.stream;
+
+  @override
   Future<Either<Failure, List<UserProfileSummary>>> searchByUsername(
     String query, {
     int limit = 20,
@@ -81,15 +90,18 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   }
 
   /// Writes [profile] to the phone copy when it belongs to the signed-in
-  /// user. Lookups of other users are never cached. A failed write is
-  /// logged and ignored: the server call itself succeeded.
-  Future<void> _cacheIfSignedInUser(UserProfile profile) async {
+  /// user, and says whether it does. Lookups of other users are never
+  /// cached. A failed write is logged and ignored: the server call itself
+  /// succeeded.
+  Future<bool> _cacheIfSignedInUser(UserProfile profile) async {
+    bool isOwn = false;
     try {
       final String? signedInUserId = await localDataSource.readString(
         AppMetadataKeys.currentAuthenticatedUserId,
       );
-      if (signedInUserId != profile.id) {
-        return;
+      isOwn = signedInUserId == profile.id;
+      if (!isOwn) {
+        return false;
       }
 
       await localDataSource.writeJsonObject(
@@ -102,5 +114,6 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
         category: 'profile',
       );
     }
+    return isOwn;
   }
 }

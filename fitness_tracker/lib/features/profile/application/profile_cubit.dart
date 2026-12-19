@@ -105,6 +105,14 @@ class ProfileCubit extends Cubit<ProfileState> {
       if (isClosed || _isSigningOut) return;
       unawaited(_reloadSession());
     });
+
+    // The Game's Career can change the photo; show it here too.
+    _ownProfileSub = _userProfileRepository.watchOwnProfile().listen((
+      UserProfile profile,
+    ) {
+      if (!_isCurrentUser(profile.id)) return;
+      emit(state.copyWith(userProfile: profile));
+    });
   }
 
   /// Shown when a profile edit can't reach the server. Profile editing is
@@ -118,12 +126,14 @@ class ProfileCubit extends Cubit<ProfileState> {
   final UserProfileRepository _userProfileRepository;
   late final StreamSubscription<void> _onSessionEstablishedSub;
   late final StreamSubscription<void> _sessionChangesSub;
+  late final StreamSubscription<UserProfile> _ownProfileSub;
   bool _isSigningOut = false;
 
   @override
   Future<void> close() async {
     await _onSessionEstablishedSub.cancel();
     await _sessionChangesSub.cancel();
+    await _ownProfileSub.cancel();
     return super.close();
   }
 

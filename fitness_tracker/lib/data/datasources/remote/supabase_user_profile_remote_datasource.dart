@@ -96,7 +96,7 @@ class SupabaseUserProfileRemoteDataSource
       final dynamic data = await clientProvider.client
           .from(_tableName)
           .select('id, username, display_name, avatar_url')
-          .ilike('username', '%$trimmed%')
+          .ilike('username', '%${escapeLikePattern(trimmed)}%')
           .limit(limit);
 
       return (data as List<dynamic>)
@@ -108,4 +108,14 @@ class SupabaseUserProfileRemoteDataSource
           .toList();
     });
   }
+}
+
+/// [text] with the pattern characters of SQL `LIKE` escaped, so it matches
+/// literally. Usernames may contain `_`, which `LIKE` reads as "any
+/// character".
+String escapeLikePattern(String text) {
+  return text.replaceAllMapped(
+    RegExp(r'[\\%_]'),
+    (Match match) => '\\${match[0]}',
+  );
 }

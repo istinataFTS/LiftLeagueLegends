@@ -12,6 +12,7 @@ import 'package:fitness_tracker/domain/repositories/user_profile_repository.dart
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
 import 'package:fitness_tracker/features/profile/presentation/profile_page.dart';
 import 'package:fitness_tracker/features/profile/presentation/profile_page_keys.dart';
+import 'package:fitness_tracker/domain/entities/user_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,9 @@ void main() {
     when(
       () => userProfileRepository.getCachedProfile(any()),
     ).thenAnswer((_) async => const Right(null));
+    when(
+      () => userProfileRepository.watchOwnProfile(),
+    ).thenAnswer((_) => const Stream<UserProfile>.empty());
   });
 
   tearDown(() async {
@@ -182,6 +186,61 @@ void main() {
 
   // The shell's bottom bar floats over the page, and the Scaffold hands its
   // height down as bottom padding.
+  group('profile photo', () {
+    Future<void> pumpWithProfile(WidgetTester tester, String? avatarUrl) async {
+      when(() => repository.getCurrentSession()).thenAnswer(
+        (_) async => const Right(
+          AppSession(
+            user: AppUser(id: 'user-1', email: 'marin@test.com'),
+          ),
+        ),
+      );
+      when(() => userProfileRepository.getProfile('user-1')).thenAnswer(
+        (_) async => Right(
+          UserProfile(
+            id: 'user-1',
+            username: 'marin',
+            avatarUrl: avatarUrl,
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+        ),
+      );
+      await tester.pumpWidget(buildSubject());
+      await tester.pumpAndSettle();
+    }
+
+    Finder inPhoto(Finder finder) => find.descendant(
+      of: find.byKey(ProfilePageKeys.photoKey),
+      matching: finder,
+    );
+
+    testWidgets('shows the person icon with no photo', (
+      WidgetTester tester,
+    ) async {
+      await pumpWithProfile(tester, null);
+
+      expect(inPhoto(find.byIcon(Icons.person)), findsOneWidget);
+      expect(inPhoto(find.byType(Image)), findsNothing);
+    });
+
+    testWidgets('loads the photo when the profile has one', (
+      WidgetTester tester,
+    ) async {
+      await pumpWithProfile(tester, 'https://example.com/a.jpg?v=1');
+
+      final Image image = tester.widget<Image>(inPhoto(find.byType(Image)));
+      expect(
+        (image.image as ResizeImage).imageProvider,
+        isA<NetworkImage>().having(
+          (NetworkImage p) => p.url,
+          'url',
+          'https://example.com/a.jpg?v=1',
+        ),
+      );
+    });
+  });
+
   testWidgets('the list leaves the bottom bar its room at the end', (
     WidgetTester tester,
   ) async {

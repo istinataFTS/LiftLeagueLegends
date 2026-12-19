@@ -83,6 +83,16 @@ void main() {
       );
     });
   });
+
+  group('escapeLikePattern', () {
+    test('matches underscores, percent signs and backslashes literally', () {
+      expect(escapeLikePattern('a_b%c\\d'), 'a\\_b\\%c\\\\d');
+    });
+
+    test('leaves ordinary usernames alone', () {
+      expect(escapeLikePattern('marin99'), 'marin99');
+    });
+  });
 }
 
 UserProfile _testProfile() {

@@ -11,6 +11,7 @@ class ProfilePageViewData extends Equatable {
     required this.errorMessage,
     this.username,
     this.bio,
+    this.photoUrl,
   });
 
   final String title;
@@ -27,6 +28,9 @@ class ProfilePageViewData extends Equatable {
   /// Populated only when the profile has a bio set.
   final String? bio;
 
+  /// The profile photo's link, when one is set.
+  final String? photoUrl;
+
   @override
   List<Object?> get props => <Object?>[
     title,
@@ -38,5 +42,6 @@ class ProfilePageViewData extends Equatable {
     errorMessage,
     username,
     bio,
+    photoUrl,
   ];
 }

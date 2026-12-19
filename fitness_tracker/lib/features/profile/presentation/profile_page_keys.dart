@@ -9,6 +9,7 @@ class ProfilePageKeys {
   static const Key refreshListKey = ValueKey<String>('profile_refresh_list');
   static const Key titleKey = ValueKey<String>('profile_title');
   static const Key subtitleKey = ValueKey<String>('profile_subtitle');
+  static const Key photoKey = ValueKey<String>('profile_photo');
   static const Key sessionBannerKey = ValueKey<String>(
     'profile_session_banner',
   );
