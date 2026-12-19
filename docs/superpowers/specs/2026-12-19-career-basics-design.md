@@ -138,14 +138,15 @@ must not be installed on the phone before it has run.
 
 - **Domain**
   - `BodyWeight` entity (`weightKg`, `weighedAt`, `isVisible`) with
-    `isStale(DateTime now)` (missing or older than 60 days).
+    `isStaleAt(DateTime now)` (missing or older than 60 days).
   - `PersonalRecord` entity (`exerciseName`, `weightKg`, `reps`,
     `performedAt`) and a pure `CareerRecords` helper: canonical name
     matching, the Chest/Squat/Deadlift picks, the 0.75 dumbbell conversion.
   - `BodyWeightRepository`: `getCached(userId)`, `fetch(userId)`,
-    `save(BodyWeight)`, `setVisible(bool)`, `fetchVisibleFor(userId)`.
+    `save(userId, BodyWeight)`, `setVisible(userId, bool)`,
+    `fetchVisibleKgFor(userId)`.
   - `PlayerRecordsRepository`: `fetchFor(userId)` (server function).
-  - `AvatarRepository`: `upload(bytes)` → URL, `remove()`.
+  - `AvatarRepository`: `upload(userId, bytes)` → URL, `remove(userId)`.
   - `PhotoPicker` service interface (`pickFromGallery()`, `takePhoto()` →
     bytes or null), implemented with `image_picker` in `lib/data/`.
   - Use case `GetPersonalRecords`: the signed-in user's best set per
