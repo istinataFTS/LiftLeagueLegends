@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-18.
+machines. Last updated: 2026-12-19.
 
 ## Working with the user
 
@@ -32,8 +32,15 @@ machines. Last updated: 2026-12-18.
 The app is becoming a competitive points game. Every rule agreed in chat so
 far is in the appendix of
 `docs/superpowers/specs/2026-12-18-game-shell-design.md`. Build order:
-1. game interface shell (branch `feat/game-shell`, done, not yet pushed);
-2. profile basics (body weight, picture, username search, wall of honors);
+1. game interface shell (#224, merged 2026-12-19 as `ce5ec98`);
+2. profile basics, built as the **Career** tab (branch `feat/career-basics`,
+   spec `docs/superpowers/specs/2026-12-19-career-basics-design.md`): body
+   weight gate (60 days), profile photo, PRs (Chest = bench or incline
+   dumbbell press at 0.75), username search, other players' Careers, empty
+   honors wall. **Its Supabase migration
+   (`fitness_tracker/supabase/migrations/20261219000000_career_basics.sql`)
+   must be deployed with the manual Supabase Deploy workflow before the build
+   goes on the phone**, or the Game side can't save a weight;
 3. new fatigue model (the per-set formula is parked for research);
 4. set classification, scoring and loadouts for one player;
 5. parties, matchmaking and two-week competitions on the server;
@@ -43,7 +50,8 @@ Still open: when hidden points are revealed, and the trainers' bonuses.
 
 ## Where the work stands
 
-**Everything is on `main`; no feature PRs are open.** #220
+**`main` has everything up to the game shell (#224, `ce5ec98`).** Step 2
+(Career) is on `feat/career-basics`. Older history: #220
 (`feat/offline-first-startup`) was squash-merged on 2026-12-13 as `cd6a2ff`.
 It carries #221 (squash `2546872`) and #222, so `main` now has:
 

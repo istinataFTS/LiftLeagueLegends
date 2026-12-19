@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedAt": "2026-12-02",
-  "fingerprint": "92514bd7e517070f",
+  "fingerprint": "4246bf46b487e45f",
   "features": {
     "auth": {
       "summary": "Authentication cubits for sign-in, sign-up, and OTP verification.",
@@ -200,17 +200,30 @@
       "fingerprint": "156c97a24e604fb5"
     },
     "game": {
-      "summary": "Game interface pages (Play, Loadout, Leaderboards, Players) shown beside the training app; static for now, no game logic.",
+      "summary": "Game interface beside the training app: Play, Loadout, Leaderboards (static) and Career (body weight, profile photo, PRs, player search, other players' Careers).",
       "paths": [
         "lib/features/game/"
       ],
-      "blocs": [],
-      "repositories": [],
-      "useCases": [],
-      "injectionModule": [],
-      "tables": [],
-      "notes": "Reached by swiping from the training interface (lib/presentation/navigation/bottom_navigation.dart hosts both interfaces, each an InterfaceShell). No BLoC or DI yet: Loadout and Leaderboards keep their selection in widget state; Leaderboards shows sample rows. Trainer names are real-people placeholders until release.",
-      "fingerprint": "aee2ddf53e84b9a2"
+      "blocs": [
+        "BodyWeightCubit",
+        "CareerCubit",
+        "PlayerSearchCubit",
+        "PlayerCareerCubit"
+      ],
+      "repositories": [
+        "lib/domain/repositories/body_weight_repository.dart",
+        "lib/domain/repositories/player_records_repository.dart",
+        "lib/domain/repositories/avatar_repository.dart"
+      ],
+      "useCases": [
+        "lib/domain/usecases/workout_sets/get_personal_records.dart"
+      ],
+      "injectionModule": "lib/injection/modules/register_game_module.dart",
+      "tables": [
+        "app_metadata"
+      ],
+      "notes": "Reached by swiping from the training interface (lib/presentation/navigation/bottom_navigation.dart hosts both interfaces, each an InterfaceShell). The Game pages sit behind _BodyWeightGate: BodyWeightCubit opens them only with a body weight from the last 60 days (phone copy in app_metadata session.body_weight, server table player_body_weights). BodyWeightCubit, CareerCubit and PlayerSearchCubit are per-account in AuthSessionShell; PlayerCareerCubit is created by PlayerCareerPage.route. Your PRs come from the phone (GetPersonalRecords); other players' from the server function player_records (supabase/migrations/20261219000000_career_basics.sql). Photos go to the avatars storage bucket (<user id>/avatar.jpg); UserProfileRepository.watchOwnProfile keeps Training's Profile in step. Loadout and Leaderboards keep their selection in widget state; Leaderboards shows sample rows. Trainer names are real-people placeholders until release.",
+      "fingerprint": "228232858bd3e9ff"
     }
   }
 }
