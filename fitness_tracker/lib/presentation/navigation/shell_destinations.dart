@@ -36,7 +36,7 @@ class ShellDestinations {
     ),
   ];
 
-  /// Game: competitions, loadout, leaderboards and players.
+  /// Game: competitions, loadout, leaderboards and the player's career.
   static const List<LiftNavDestination> game = <LiftNavDestination>[
     LiftNavDestination(
       label: AppStrings.navPlay,
@@ -54,9 +54,9 @@ class ShellDestinations {
       activeIcon: Icons.leaderboard,
     ),
     LiftNavDestination(
-      label: AppStrings.navPlayers,
-      icon: Icons.group_outlined,
-      activeIcon: Icons.group,
+      label: AppStrings.navCareer,
+      icon: Icons.emoji_events_outlined,
+      activeIcon: Icons.emoji_events,
     ),
   ];
 }

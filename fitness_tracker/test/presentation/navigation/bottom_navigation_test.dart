@@ -5,6 +5,11 @@ import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
+import 'package:fitness_tracker/domain/entities/body_weight.dart';
+import 'package:fitness_tracker/domain/entities/user_profile.dart';
+import 'package:fitness_tracker/features/game/application/body_weight_cubit.dart';
+import 'package:fitness_tracker/features/game/application/career_cubit.dart';
+import 'package:fitness_tracker/features/game/application/player_search_cubit.dart';
 import 'package:fitness_tracker/features/game/game.dart';
 import 'package:fitness_tracker/features/history/history.dart';
 import 'package:fitness_tracker/features/home/home.dart';
@@ -56,6 +61,14 @@ class MockNutritionLogBloc
     extends MockBloc<NutritionLogEvent, NutritionLogState>
     implements NutritionLogBloc {}
 
+class MockBodyWeightCubit extends MockCubit<BodyWeightState>
+    implements BodyWeightCubit {}
+
+class MockCareerCubit extends MockCubit<CareerState> implements CareerCubit {}
+
+class MockPlayerSearchCubit extends MockCubit<PlayerSearchState>
+    implements PlayerSearchCubit {}
+
 // ---------------------------------------------------------------------------
 // Fakes (for registerFallbackValue)
 // ---------------------------------------------------------------------------
@@ -102,6 +115,18 @@ void main() {
   late MockWorkoutBloc workoutBloc;
   late MockHistoryBloc historyBloc;
   late MockNutritionLogBloc nutritionLogBloc;
+  late MockBodyWeightCubit bodyWeightCubit;
+  late MockCareerCubit careerCubit;
+  late MockPlayerSearchCubit playerSearchCubit;
+
+  void stubBodyWeight(BodyWeightState state) {
+    when(() => bodyWeightCubit.state).thenReturn(state);
+    whenListen<BodyWeightState>(
+      bodyWeightCubit,
+      const Stream<BodyWeightState>.empty(),
+      initialState: state,
+    );
+  }
 
   setUpAll(() {
     registerFallbackValue(FakeHomeEvent());
@@ -130,6 +155,37 @@ void main() {
     workoutBloc = MockWorkoutBloc();
     historyBloc = MockHistoryBloc();
     nutritionLogBloc = MockNutritionLogBloc();
+    bodyWeightCubit = MockBodyWeightCubit();
+    careerCubit = MockCareerCubit();
+    playerSearchCubit = MockPlayerSearchCubit();
+
+    stubBodyWeight(
+      BodyWeightState(
+        status: BodyWeightStatus.ready,
+        weight: BodyWeight(weightKg: 80, weighedAt: DateTime(2026, 12, 18)),
+      ),
+    );
+    final CareerState career = CareerState(
+      profile: UserProfile(
+        id: 'user-1',
+        username: 'marin',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      ),
+    );
+    when(() => careerCubit.state).thenReturn(career);
+    whenListen<CareerState>(
+      careerCubit,
+      const Stream<CareerState>.empty(),
+      initialState: career,
+    );
+    when(() => careerCubit.reloadRecords()).thenAnswer((_) async {});
+    when(() => playerSearchCubit.state).thenReturn(const PlayerSearchState());
+    whenListen<PlayerSearchState>(
+      playerSearchCubit,
+      const Stream<PlayerSearchState>.empty(),
+      initialState: const PlayerSearchState(),
+    );
 
     when(
       () => appSettingsCubit.state,
@@ -235,6 +291,9 @@ void main() {
         BlocProvider<WorkoutBloc>.value(value: workoutBloc),
         BlocProvider<HistoryBloc>.value(value: historyBloc),
         BlocProvider<NutritionLogBloc>.value(value: nutritionLogBloc),
+        BlocProvider<BodyWeightCubit>.value(value: bodyWeightCubit),
+        BlocProvider<CareerCubit>.value(value: careerCubit),
+        BlocProvider<PlayerSearchCubit>.value(value: playerSearchCubit),
       ],
       child: SettingsScope(child: MaterialApp(home: const BottomNavigation())),
     );
@@ -1107,12 +1166,12 @@ void main() {
       await tester.pump();
 
       await swipe(tester, -400);
-      await tester.tap(find.text('PLAYERS'));
+      await tester.tap(find.text('CAREER'));
       await tester.pump();
       await swipe(tester, 400);
       await swipe(tester, -400);
 
-      expect(find.byType(PlayersPage), findsOneWidget);
+      expect(find.byType(CareerPage), findsOneWidget);
       expect(selectedTab(tester), 3);
     });
 
@@ -1173,7 +1232,7 @@ void main() {
       await tester.pumpWidget(buildSubject());
       await tester.pump();
       await swipe(tester, -400);
-      await tester.tap(find.text('PLAYERS'));
+      await tester.tap(find.text('CAREER'));
       await tester.pump();
       await tester.tap(find.byType(TextField));
       await tester.pump();
@@ -1196,7 +1255,7 @@ void main() {
       await tester.pumpWidget(buildSubject());
       await tester.pump();
       await swipe(tester, -400);
-      await tester.tap(find.text('PLAYERS'));
+      await tester.tap(find.text('CAREER'));
       await tester.pump();
       await tester.tap(find.byType(TextField));
       await tester.pump();
@@ -1276,6 +1335,90 @@ void main() {
 
       await swipe(tester, 400);
       expect(barShown(tester), 1);
+    });
+  });
+
+  group('body weight gate', () {
+    Future<void> openGame(WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('asks for the weight instead of showing the game pages', (
+      WidgetTester tester,
+    ) async {
+      stubBodyWeight(const BodyWeightState(status: BodyWeightStatus.needed));
+
+      await openGame(tester);
+
+      expect(find.byType(BodyWeightGatePage), findsOneWidget);
+      expect(find.byType(PlayPage), findsNothing);
+      expect(find.text('LOADOUT'), findsNothing);
+    });
+
+    testWidgets('shows a spinner while the weight is being checked', (
+      WidgetTester tester,
+    ) async {
+      stubBodyWeight(const BodyWeightState());
+
+      await openGame(tester);
+
+      expect(find.byType(BodyWeightGatePage), findsNothing);
+      expect(find.byType(PlayPage), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+    });
+
+    testWidgets('training stays a swipe away', (WidgetTester tester) async {
+      stubBodyWeight(const BodyWeightState(status: BodyWeightStatus.needed));
+      await openGame(tester);
+
+      await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('HOME'), findsOneWidget);
+      expect(find.byType(HomePage), findsOneWidget);
+    });
+
+    testWidgets('a saved weight opens the game pages', (
+      WidgetTester tester,
+    ) async {
+      final StreamController<BodyWeightState> states =
+          StreamController<BodyWeightState>();
+      addTearDown(states.close);
+      const BodyWeightState needed = BodyWeightState(
+        status: BodyWeightStatus.needed,
+      );
+      when(() => bodyWeightCubit.state).thenReturn(needed);
+      whenListen<BodyWeightState>(
+        bodyWeightCubit,
+        states.stream,
+        initialState: needed,
+      );
+      await openGame(tester);
+
+      final BodyWeightState ready = BodyWeightState(
+        status: BodyWeightStatus.ready,
+        weight: BodyWeight(weightKg: 80, weighedAt: DateTime(2026, 12, 19)),
+      );
+      when(() => bodyWeightCubit.state).thenReturn(ready);
+      states.add(ready);
+      await tester.pump();
+
+      expect(find.byType(BodyWeightGatePage), findsNothing);
+      expect(find.byType(PlayPage), findsOneWidget);
+    });
+
+    testWidgets('opening Career re-reads the PRs', (WidgetTester tester) async {
+      await openGame(tester);
+
+      await tester.tap(find.text('CAREER'));
+      await tester.pump();
+
+      verify(() => careerCubit.reloadRecords()).called(1);
     });
   });
 }

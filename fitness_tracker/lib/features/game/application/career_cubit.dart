@@ -115,8 +115,17 @@ class CareerCubit extends Cubit<CareerState> {
     emit(state.copyWith(profile: remote));
   }
 
-  /// Recomputes the PRs from the phone's sets, for a set logged since.
-  Future<void> reloadRecords() async {
+  Future<void>? _recordsInFlight;
+
+  /// Recomputes the PRs from the phone's sets, for a set logged since. A
+  /// call while one is running joins it.
+  Future<void> reloadRecords() {
+    return _recordsInFlight ??= _readRecords().whenComplete(
+      () => _recordsInFlight = null,
+    );
+  }
+
+  Future<void> _readRecords() async {
     final result = await _getPersonalRecords();
     if (isClosed) return;
     result.fold(

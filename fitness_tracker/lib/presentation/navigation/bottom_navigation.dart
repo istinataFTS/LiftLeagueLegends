@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_strings.dart';
 import '../../domain/entities/app_settings.dart';
+import '../../features/game/application/body_weight_cubit.dart';
+import '../../features/game/application/career_cubit.dart';
 import '../../features/game/game.dart';
 import '../../features/history/history.dart';
 import '../../features/home/home.dart';
@@ -22,7 +26,8 @@ import 'shell_destinations.dart';
 ///
 /// - **Training** (left): Home, Log, History, Library, Profile, with the
 ///   data each page needs loaded as the bar opens it.
-/// - **Game** (right): Play, Loadout, Leaderboards, Players.
+/// - **Game** (right): Play, Loadout, Leaderboards, Career. The Game pages
+///   open once the body weight is fresh (`_BodyWeightGate`).
 ///
 /// Each is an [InterfaceShell] with its own bar; inside an interface only
 /// the bar changes page. Both stay alive while the other is shown, so each
@@ -40,6 +45,9 @@ class _BottomNavigationState extends State<BottomNavigation> {
   static const int _historyTabIndex = 2;
   static const int _libraryTabIndex = 3;
   static const int _profileTabIndex = 4;
+
+  /// Game pages.
+  static const int _careerTabIndex = 3;
 
   static const int _trainingInterface = 0;
 
@@ -176,6 +184,14 @@ class _BottomNavigationState extends State<BottomNavigation> {
     }
   }
 
+  /// Career's PRs come from the phone's sets; re-read them on each visit so
+  /// a set logged since shows.
+  void _onGamePageEntered(int index) {
+    if (index == _careerTabIndex) {
+      unawaited(context.read<CareerCubit>().reloadRecords());
+    }
+  }
+
   Widget _buildGamePage(BuildContext context, int index) {
     switch (index) {
       case 0:
@@ -184,8 +200,8 @@ class _BottomNavigationState extends State<BottomNavigation> {
         return const LoadoutPage();
       case 2:
         return const LeaderboardsPage();
-      case 3:
-        return const PlayersPage();
+      case _careerTabIndex:
+        return const CareerPage();
       default:
         return const SizedBox.shrink();
     }
@@ -236,9 +252,12 @@ class _BottomNavigationState extends State<BottomNavigation> {
                       // Scaffold it serves. Training keeps the app's, which
                       // dialogs and sheets pushed above the shell report to.
                       child: ScaffoldMessenger(
-                        child: InterfaceShell(
-                          destinations: ShellDestinations.game,
-                          pageBuilder: _buildGamePage,
+                        child: _BodyWeightGate(
+                          child: InterfaceShell(
+                            destinations: ShellDestinations.game,
+                            pageBuilder: _buildGamePage,
+                            onPageEntered: _onGamePageEntered,
+                          ),
                         ),
                       ),
                     ),
@@ -272,5 +291,30 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   Widget build(BuildContext context) {
     super.build(context);
     return widget.child;
+  }
+}
+
+/// The Game pages once the body weight is fresh; the weight form while it
+/// is missing or too old; a spinner while it is being checked.
+class _BodyWeightGate extends StatelessWidget {
+  const _BodyWeightGate({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<BodyWeightCubit, BodyWeightState>(
+      buildWhen: (BodyWeightState a, BodyWeightState b) => a.status != b.status,
+      builder: (BuildContext context, BodyWeightState state) {
+        switch (state.status) {
+          case BodyWeightStatus.loading:
+            return const Center(child: CircularProgressIndicator());
+          case BodyWeightStatus.needed:
+            return const BodyWeightGatePage();
+          case BodyWeightStatus.ready:
+            return child;
+        }
+      },
+    );
   }
 }

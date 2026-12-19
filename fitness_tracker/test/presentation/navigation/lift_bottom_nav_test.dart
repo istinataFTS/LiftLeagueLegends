@@ -220,7 +220,7 @@ void main() {
         'PLAY',
         'LOADOUT',
         'LEADERBOARDS',
-        'PLAYERS',
+        'CAREER',
       ]) {
         await tester.tap(find.text(label));
       }

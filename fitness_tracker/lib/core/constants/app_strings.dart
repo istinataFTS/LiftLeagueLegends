@@ -40,7 +40,7 @@ class AppStrings {
   static const String navPlay = 'Play';
   static const String navLoadout = 'Loadout';
   static const String navLeaderboards = 'Leaderboards';
-  static const String navPlayers = 'Players';
+  static const String navCareer = 'Career';
   static const String interfaceTraining = 'Training';
   static const String interfaceGame = 'Game';
 
