@@ -19,6 +19,11 @@ class DefaultExercisesData {
         category: 'chest',
       ),
       const ExerciseData(
+        name: 'Incline Dumbbell Press',
+        muscleGroups: ['chest', 'shoulder', 'triceps'],
+        category: 'chest',
+      ),
+      const ExerciseData(
         name: 'Decline Bench Press',
         muscleGroups: ['chest', 'triceps'],
         category: 'chest',
@@ -299,6 +304,14 @@ class DefaultExercisesData {
       ),
     ];
   }
+
+  /// Defaults added in December 2026, after many accounts had already
+  /// received their catalog. `SeedExercises` adds them once to those
+  /// accounts (the Career tab's chest card compares Incline Dumbbell Press
+  /// with Bench Press).
+  static const List<String> additions2026_12 = <String>[
+    'Incline Dumbbell Press',
+  ];
 
   /// Get exercises count for logging/validation
   static int get exercisesCount => getDefaultExercises().length;

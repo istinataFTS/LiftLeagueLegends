@@ -84,6 +84,13 @@ class ExerciseMuscleFactorsData {
         const MuscleFactorData(MuscleStimulus.triceps, 0.3),
       ],
 
+      'Incline Dumbbell Press': [
+        const MuscleFactorData(MuscleStimulus.upperChest, 1.0),
+        const MuscleFactorData(MuscleStimulus.midChest, 0.5),
+        const MuscleFactorData(MuscleStimulus.frontDelts, 0.5),
+        const MuscleFactorData(MuscleStimulus.triceps, 0.3),
+      ],
+
       'Dumbbell Flyes': [
         const MuscleFactorData(MuscleStimulus.midChest, 1.0),
         const MuscleFactorData(MuscleStimulus.upperChest, 0.3),
