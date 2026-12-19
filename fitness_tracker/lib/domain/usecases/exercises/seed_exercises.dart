@@ -178,7 +178,8 @@ class SeedExercises {
   /// Offers defaults added after this account received its catalog, once.
   /// Each one is inserted only when the account has no exercise of that
   /// name; afterwards [catalogAdditionsFlag] keeps a deleted one deleted.
-  /// A failed read leaves the flag unset so the next launch tries again.
+  /// A failed read or insert leaves the flag unset so the next launch tries
+  /// again; one already added is then found by name and not added twice.
   Future<Either<Failure, int>> _applyCatalogAdditions({
     required String ownerUserId,
   }) async {
@@ -211,6 +212,7 @@ class SeedExercises {
 
     final now = DateTime.now();
     int addedCount = 0;
+    int failedCount = 0;
     for (final exerciseData in missing) {
       final exercise = exerciseData.toEntity(
         DeterministicCatalogId.forOwner(
@@ -221,17 +223,19 @@ class SeedExercises {
         ownerUserId: ownerUserId,
       );
       final result = await repository.addExercise(exercise);
-      result.fold(
-        (failure) => _logError(
+      result.fold((failure) {
+        failedCount++;
+        _logError(
           'Catalog additions: failed to add "${exercise.name}": '
           '${failure.message}',
-        ),
-        (_) => addedCount++,
-      );
+        );
+      }, (_) => addedCount++);
     }
 
     _log('Catalog additions: added $addedCount for $ownerUserId');
-    await flags.markInitialized(ownerUserId, catalogAdditionsFlag);
+    if (failedCount == 0) {
+      await flags.markInitialized(ownerUserId, catalogAdditionsFlag);
+    }
     return Right(addedCount);
   }
 

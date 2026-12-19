@@ -5,6 +5,7 @@ import '../../../../core/themes/lift_theme.dart';
 import '../../../../core/utils/weight_unit_utils.dart';
 import '../../../../domain/entities/app_settings.dart';
 import '../../../../domain/entities/body_weight.dart';
+import '../career_format.dart';
 import '../game_strings.dart';
 
 class BodyWeightFormKeys {
@@ -34,14 +35,31 @@ class BodyWeightForm extends StatefulWidget {
 
   /// The entered text in [unit] as kilograms, or null when it isn't a weight
   /// the game accepts.
+  ///
+  /// The entry keeps one decimal in the unit it was typed in. Rounding the
+  /// kilograms instead turned 180 lb into 81.6 kg, shown back as 179.9 lb.
   static double? parseKg(String text, WeightUnit unit) {
     final double? value = double.tryParse(text.trim().replaceAll(',', '.'));
     if (value == null) return null;
-    final double kg = WeightUnitUtils.toStoredKilograms(value, unit);
-    // Round to the stored precision before checking the range, so "30.0"
-    // in kg is not lost to floating point.
-    final double rounded = (kg * 10).roundToDouble() / 10;
-    return BodyWeight.isAllowedKg(rounded) ? rounded : null;
+    final double entered = (value * 10).roundToDouble() / 10;
+    final double kg = WeightUnitUtils.toStoredKilograms(entered, unit);
+    return BodyWeight.isAllowedKg(kg) ? kg : null;
+  }
+
+  /// The allowed range in [unit] as whole numbers, rounded inwards so both
+  /// ends are accepted: 30–300 kg, 67–661 lb (66 lb is 29.9 kg).
+  static (int, int) rangeIn(WeightUnit unit) {
+    final double min = WeightUnitUtils.fromStoredKilograms(
+      BodyWeight.minKg,
+      unit,
+    );
+    final double max = WeightUnitUtils.fromStoredKilograms(
+      BodyWeight.maxKg,
+      unit,
+    );
+    // Guard the floor and ceiling against a conversion that lands a hair
+    // off a whole number.
+    return ((min - 1e-9).ceil(), (max + 1e-9).floor());
   }
 
   @override
@@ -52,10 +70,7 @@ class _BodyWeightFormState extends State<BodyWeightForm> {
   late final TextEditingController _controller = TextEditingController(
     text: widget.initialKg == null
         ? ''
-        : WeightUnitUtils.formatInputValueFromStoredKilograms(
-            widget.initialKg!,
-            widget.unit,
-          ),
+        : CareerFormat.weightNumber(widget.initialKg!, widget.unit),
   );
   String? _error;
 
@@ -76,12 +91,10 @@ class _BodyWeightFormState extends State<BodyWeightForm> {
   }
 
   String _rangeError() {
-    String inUnit(double kg) => WeightUnitUtils.formatNumber(
-      WeightUnitUtils.fromStoredKilograms(kg, widget.unit).roundToDouble(),
-    );
+    final (int min, int max) = BodyWeightForm.rangeIn(widget.unit);
     return GameStrings.weightRangeError(
-      inUnit(BodyWeight.minKg),
-      inUnit(BodyWeight.maxKg),
+      '$min',
+      '$max',
       WeightUnitUtils.unitLabel(widget.unit),
     );
   }

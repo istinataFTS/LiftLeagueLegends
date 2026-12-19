@@ -37,6 +37,9 @@ class _InMemoryExerciseRepository implements ExerciseRepository {
 
   String currentOwner = '';
 
+  /// When set, adding an exercise of this name fails as a database error.
+  String? failToAdd;
+
   @override
   Future<Either<Failure, List<Exercise>>> getAllExercises({
     DataSourcePreference sourcePreference = DataSourcePreference.localOnly,
@@ -46,6 +49,9 @@ class _InMemoryExerciseRepository implements ExerciseRepository {
 
   @override
   Future<Either<Failure, void>> addExercise(Exercise exercise) async {
+    if (exercise.name == failToAdd) {
+      return const Left(DatabaseFailure('disk full'));
+    }
     store[exercise.id] = exercise;
     return const Right(null);
   }
@@ -235,6 +241,32 @@ void main() {
 
       expect(second, const Right<Failure, int>(0));
       expect(repo.store.keys, isNot(contains(inclineDumbbellId('user-1'))));
+    });
+
+    test('tries again on the next launch when adding it failed', () async {
+      final repo = _InMemoryExerciseRepository()
+        ..currentOwner = 'user-1'
+        ..failToAdd = 'Incline Dumbbell Press';
+      final flags = _InMemoryInitFlags();
+      await flags.markInitialized('user-1', 'exercises');
+      final seed = SeedExercises(repo, catalogInitFlags: flags);
+
+      final failed = await seed(ownerUserId: 'user-1');
+      expect(failed, const Right<Failure, int>(0));
+      expect(
+        await flags.isInitialized('user-1', SeedExercises.catalogAdditionsFlag),
+        isFalse,
+      );
+
+      repo.failToAdd = null;
+      final retried = await seed(ownerUserId: 'user-1');
+
+      expect(retried, const Right<Failure, int>(1));
+      expect(repo.store.keys, contains(inclineDumbbellId('user-1')));
+      expect(
+        await flags.isInitialized('user-1', SeedExercises.catalogAdditionsFlag),
+        isTrue,
+      );
     });
 
     test('skips it when the user already has one by that name', () async {

@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:dartz/dartz.dart' show Left, Right;
+import 'package:fitness_tracker/core/errors/sync_failures.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
 import 'package:fitness_tracker/domain/entities/body_weight.dart';
 import 'package:fitness_tracker/domain/entities/user_profile.dart';
+import 'package:fitness_tracker/domain/repositories/app_session_repository.dart';
+import 'package:fitness_tracker/domain/repositories/body_weight_repository.dart';
 import 'package:fitness_tracker/features/game/application/body_weight_cubit.dart';
 import 'package:fitness_tracker/features/game/application/career_cubit.dart';
 import 'package:fitness_tracker/features/game/application/player_search_cubit.dart';
@@ -29,6 +33,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../integration/support/fake_clock.dart';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -65,6 +71,10 @@ class MockBodyWeightCubit extends MockCubit<BodyWeightState>
     implements BodyWeightCubit {}
 
 class MockCareerCubit extends MockCubit<CareerState> implements CareerCubit {}
+
+class MockAppSessionRepository extends Mock implements AppSessionRepository {}
+
+class MockBodyWeightRepository extends Mock implements BodyWeightRepository {}
 
 class MockPlayerSearchCubit extends MockCubit<PlayerSearchState>
     implements PlayerSearchCubit {}
@@ -279,7 +289,7 @@ void main() {
     when(() => historyBloc.add(any())).thenReturn(null);
   });
 
-  Widget buildSubject() {
+  Widget buildSubject({BodyWeightCubit? bodyWeight}) {
     return MultiBlocProvider(
       providers: <BlocProvider<dynamic>>[
         BlocProvider<AppSettingsCubit>.value(value: appSettingsCubit),
@@ -291,7 +301,9 @@ void main() {
         BlocProvider<WorkoutBloc>.value(value: workoutBloc),
         BlocProvider<HistoryBloc>.value(value: historyBloc),
         BlocProvider<NutritionLogBloc>.value(value: nutritionLogBloc),
-        BlocProvider<BodyWeightCubit>.value(value: bodyWeightCubit),
+        BlocProvider<BodyWeightCubit>.value(
+          value: bodyWeight ?? bodyWeightCubit,
+        ),
         BlocProvider<CareerCubit>.value(value: careerCubit),
         BlocProvider<PlayerSearchCubit>.value(value: playerSearchCubit),
       ],
@@ -1419,6 +1431,205 @@ void main() {
       await tester.pump();
 
       verify(() => careerCubit.reloadRecords()).called(1);
+    });
+
+    Future<void> swipeTo(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('coming back to an open Career re-reads the PRs', (
+      WidgetTester tester,
+    ) async {
+      await openGame(tester);
+      await tester.tap(find.text('CAREER'));
+      await tester.pump();
+      clearInteractions(careerCubit);
+
+      await swipeTo(tester, 400);
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // Still moving: the read waits for the swipe to settle.
+      verifyNever(() => careerCubit.reloadRecords());
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(CareerPage), findsOneWidget);
+      verify(() => careerCubit.reloadRecords()).called(1);
+    });
+
+    testWidgets('after the gate reopens the pages at Play, coming back '
+        'leaves the PRs alone', (WidgetTester tester) async {
+      final StreamController<BodyWeightState> states =
+          StreamController<BodyWeightState>();
+      addTearDown(states.close);
+      final BodyWeightState ready = BodyWeightState(
+        status: BodyWeightStatus.ready,
+        weight: BodyWeight(weightKg: 80, weighedAt: DateTime(2026, 12, 18)),
+      );
+      when(() => bodyWeightCubit.state).thenReturn(ready);
+      whenListen<BodyWeightState>(
+        bodyWeightCubit,
+        states.stream,
+        initialState: ready,
+      );
+      await openGame(tester);
+      await tester.tap(find.text('CAREER'));
+      await tester.pump();
+
+      final BodyWeightState needed = ready.copyWith(
+        status: BodyWeightStatus.needed,
+      );
+      when(() => bodyWeightCubit.state).thenReturn(needed);
+      states.add(needed);
+      await tester.pump();
+      when(() => bodyWeightCubit.state).thenReturn(ready);
+      states.add(ready);
+      await tester.pump();
+      expect(find.byType(PlayPage), findsOneWidget);
+      clearInteractions(careerCubit);
+
+      await swipeTo(tester, 400);
+      await swipeTo(tester, -400);
+
+      verifyNever(() => careerCubit.reloadRecords());
+    });
+
+    testWidgets('coming back to another Game page leaves the PRs alone', (
+      WidgetTester tester,
+    ) async {
+      await openGame(tester);
+
+      await swipeTo(tester, 400);
+      await swipeTo(tester, -400);
+
+      expect(find.byType(PlayPage), findsOneWidget);
+      verifyNever(() => careerCubit.reloadRecords());
+    });
+  });
+
+  group('body weight gate with the real weight check', () {
+    final DateTime start = DateTime.utc(2026, 12, 19, 10);
+    late FakeClock clock;
+    late MockAppSessionRepository sessions;
+    late MockBodyWeightRepository weights;
+    late BodyWeightCubit cubit;
+
+    BodyWeight weighedDaysAgo(int days) => BodyWeight(
+      weightKg: 82,
+      weighedAt: start.subtract(Duration(days: days)),
+    );
+
+    setUp(() {
+      clock = FakeClock(start);
+      weights = MockBodyWeightRepository();
+      sessions = MockAppSessionRepository();
+      when(() => sessions.getCurrentSession()).thenAnswer(
+        (_) async => const Right(
+          AppSession(
+            user: AppUser(id: 'user-1', email: 'a@b.c'),
+          ),
+        ),
+      );
+      cubit = BodyWeightCubit(
+        sessionRepository: sessions,
+        repository: weights,
+        clock: clock,
+      );
+    });
+
+    tearDown(() => cubit.close());
+
+    void phoneHas(BodyWeight? weight, {BodyWeight? server}) {
+      when(
+        () => weights.getCached('user-1'),
+      ).thenAnswer((_) async => Right(weight));
+      when(() => weights.fetch('user-1')).thenAnswer(
+        (_) async => server == null
+            ? const Left(NetworkSyncFailure('offline'))
+            : Right(server),
+      );
+    }
+
+    Future<void> openGame(WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject(bodyWeight: cubit));
+      await tester.pump();
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> swipeTo(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    testWidgets('a weight over 60 days old shows the form, offline too', (
+      WidgetTester tester,
+    ) async {
+      phoneHas(weighedDaysAgo(61));
+      await cubit.load();
+
+      await openGame(tester);
+
+      expect(find.byType(BodyWeightGatePage), findsOneWidget);
+      expect(find.byType(PlayPage), findsNothing);
+    });
+
+    testWidgets('a weight from the last 60 days opens the Game pages', (
+      WidgetTester tester,
+    ) async {
+      phoneHas(weighedDaysAgo(60), server: weighedDaysAgo(60));
+      await cubit.load();
+
+      await openGame(tester);
+
+      expect(find.byType(PlayPage), findsOneWidget);
+    });
+
+    testWidgets('a weight that ages past 60 days with the app open closes '
+        'the Game pages on the way back to them', (WidgetTester tester) async {
+      phoneHas(weighedDaysAgo(59), server: weighedDaysAgo(59));
+      await cubit.load();
+      await openGame(tester);
+      expect(find.byType(PlayPage), findsOneWidget);
+
+      await swipeTo(tester, 400);
+      clock.advance(const Duration(days: 2));
+      await swipeTo(tester, -400);
+
+      expect(find.byType(BodyWeightGatePage), findsOneWidget);
+      expect(find.byType(PlayPage), findsNothing);
+    });
+
+    testWidgets('reopening the app on the Game side checks the age again', (
+      WidgetTester tester,
+    ) async {
+      phoneHas(weighedDaysAgo(59), server: weighedDaysAgo(59));
+      await cubit.load();
+      await openGame(tester);
+      expect(find.byType(PlayPage), findsOneWidget);
+
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      clock.advance(const Duration(days: 2));
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+
+      expect(find.byType(BodyWeightGatePage), findsOneWidget);
     });
   });
 }

@@ -132,6 +132,37 @@ void main() {
     );
   });
 
+  group('recheckAge', () {
+    blocTest<BodyWeightCubit, BodyWeightState>(
+      'closes the Game side once the weight passes 60 days',
+      build: build,
+      seed: () =>
+          BodyWeightState(status: BodyWeightStatus.ready, weight: stale),
+      act: (BodyWeightCubit cubit) => cubit.recheckAge(),
+      expect: () => <BodyWeightState>[
+        BodyWeightState(status: BodyWeightStatus.needed, weight: stale),
+      ],
+      verify: (_) => verifyZeroInteractions(weights),
+    );
+
+    blocTest<BodyWeightCubit, BodyWeightState>(
+      'leaves a fresh weight open',
+      build: build,
+      seed: () =>
+          BodyWeightState(status: BodyWeightStatus.ready, weight: fresh),
+      act: (BodyWeightCubit cubit) => cubit.recheckAge(),
+      expect: () => <BodyWeightState>[],
+    );
+
+    blocTest<BodyWeightCubit, BodyWeightState>(
+      'does nothing while the weight is still being checked',
+      build: build,
+      seed: () => BodyWeightState(weight: stale),
+      act: (BodyWeightCubit cubit) => cubit.recheckAge(),
+      expect: () => <BodyWeightState>[],
+    );
+  });
+
   group('save', () {
     blocTest<BodyWeightCubit, BodyWeightState>(
       'saves the weight as weighed now and opens the Game side',

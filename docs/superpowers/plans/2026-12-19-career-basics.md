@@ -28,6 +28,12 @@
 
 ### Task 1: Server migration
 
+> **Changed after review (2026-12-19):** the avatars policies below were
+> refused by Storage (an upsert upload and a remove both need a select
+> policy). The migration now allows select/insert/update/delete only on
+> `<uid>/avatar.jpg` and limits the bucket to 2 MB JPEG; see the spec's
+> Server section for the current rules.
+
 **Files:**
 - Create: `supabase/migrations/20261219000000_career_basics.sql`
 - Modify: `supabase/schema.sql` (append the same objects)

@@ -1,5 +1,6 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
+import 'package:fitness_tracker/domain/entities/app_settings.dart';
 import 'package:fitness_tracker/domain/entities/body_weight.dart';
 import 'package:fitness_tracker/domain/entities/career_records.dart';
 import 'package:fitness_tracker/domain/entities/personal_record.dart';
@@ -161,6 +162,49 @@ void main() {
     expect(find.text('Barbell Row'), findsOneWidget);
     expect(find.text('90 kg × 8'), findsOneWidget);
     expect(find.text('YOU · 80 kg × 10'), findsOneWidget);
+  });
+
+  testWidgets('fits a 360 dp phone at the largest system font', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    stub<AppSettingsState>(
+      settings,
+      AppSettingsState.initial().copyWith(
+        hasLoaded: true,
+        settings: AppSettingsState.initial().settings.copyWith(
+          weightUnit: WeightUnit.pounds,
+        ),
+      ),
+    );
+    stub<PlayerCareerState>(
+      playerCareer,
+      PlayerCareerState(
+        status: PlayerCareerStatus.ready,
+        profile: ready.profile,
+        theirs: CareerRecords(<PersonalRecord>[
+          record('Incline Dumbbell Press', 40.4, 12),
+          record('Squat', 182.8, 12),
+          record('Overhead Tricep Extension', 41.3, 12),
+        ]),
+        mine: CareerRecords(<PersonalRecord>[
+          record('Incline Dumbbell Press', 38.5, 11),
+          record('Squat', 181.4, 10),
+          record('Overhead Tricep Extension', 40.4, 12),
+        ]),
+      ),
+    );
+    await pumpTall(tester, buildPage());
+    await tester.ensureVisible(find.text('ALL PRS'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('ALL PRS'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AllRecordsPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('All PRs with nothing logged says so', (

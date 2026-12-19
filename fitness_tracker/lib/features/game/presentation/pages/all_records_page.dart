@@ -6,6 +6,7 @@ import '../../../../domain/entities/personal_record.dart';
 import '../../../settings/presentation/settings_scope.dart';
 import '../career_format.dart';
 import '../game_strings.dart';
+import '../widgets/career_record_card.dart' show recordColumnShare;
 import '../widgets/game_page_frame.dart';
 
 /// Every exercise's PR, by name. On another player's Career [mine] adds the
@@ -61,37 +62,51 @@ class AllRecordsPage extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            record.exerciseName,
-                            style: LiftText.titleSmall,
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: <Widget>[
-                            Text(
-                              CareerFormat.set(record, unit),
-                              style: LiftText.dataMeta.copyWith(
-                                color: LiftColors.textStrong,
-                                fontFeatures: LiftText.dataFeatures,
-                              ),
-                            ),
-                            if (own != null)
-                              Text(
-                                '${GameStrings.you.toUpperCase()} · '
-                                '${myRecord == null ? GameStrings.noSetsYet : CareerFormat.set(myRecord, unit)}',
-                                style: LiftText.dataMeta.copyWith(
-                                  color: LiftColors.actionTint,
-                                  fontFeatures: LiftText.dataFeatures,
+                    child: LayoutBuilder(
+                      builder:
+                          (
+                            BuildContext context,
+                            BoxConstraints constraints,
+                          ) => Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  record.exerciseName,
+                                  style: LiftText.titleSmall,
                                 ),
                               ),
-                          ],
-                        ),
-                      ],
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      constraints.maxWidth * recordColumnShare,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: <Widget>[
+                                    Text(
+                                      CareerFormat.set(record, unit),
+                                      textAlign: TextAlign.end,
+                                      style: LiftText.dataMeta.copyWith(
+                                        color: LiftColors.textStrong,
+                                        fontFeatures: LiftText.dataFeatures,
+                                      ),
+                                    ),
+                                    if (own != null)
+                                      Text(
+                                        '${GameStrings.you.toUpperCase()} · '
+                                        '${myRecord == null ? GameStrings.noSetsYet : CareerFormat.set(myRecord, unit)}',
+                                        textAlign: TextAlign.end,
+                                        style: LiftText.dataMeta.copyWith(
+                                          color: LiftColors.actionTint,
+                                          fontFeatures: LiftText.dataFeatures,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                     ),
                   ),
                 );

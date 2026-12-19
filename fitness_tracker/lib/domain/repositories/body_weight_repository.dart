@@ -14,7 +14,10 @@ abstract class BodyWeightRepository {
   /// they have never set one.
   Future<Either<Failure, BodyWeight?>> fetch(String userId);
 
-  /// Saves the signed-in user's weight. Needs a connection.
+  /// Saves the signed-in user's weight and when it was weighed. Needs a
+  /// connection. [BodyWeight.isVisible] is not sent: a first weight starts
+  /// shown, and a saved one keeps its setting (change it with [setVisible]).
+  /// The result carries the setting the server has.
   Future<Either<Failure, BodyWeight>> save(String userId, BodyWeight weight);
 
   /// Shows or hides the signed-in user's weight from other players.

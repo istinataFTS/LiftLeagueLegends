@@ -74,8 +74,10 @@ offline." with a retry button.
 ### Body weight
 
 - One number (stored in kg, entered and shown in the kg/lb setting), the
-  date it was entered, and a visibility switch (shown by default).
-- Allowed range 30–300 kg (66–661 lb), one decimal.
+  date it was entered, and a visibility switch (shown by default). Saving a
+  weight never changes the switch; only the eye button does.
+- Allowed range 30–300 kg (67–661 lb, rounded inwards so both ends are
+  accepted), one decimal in the unit it is typed in (180 lb stays 180 lb).
 - **Weight gate:** when the weight is missing or was entered more than
   **60 days** ago, the Game interface shows a full-page weight form instead
   of its pages ("Enter your body weight to play. We use it to match you with
@@ -84,7 +86,11 @@ offline." with a retry button.
   pages. The check uses the phone's copy first, so it works offline. With
   no fresh phone copy (new install, or stale) the server is asked while the
   Game side shows a spinner; if the server has a fresh weight the pages
-  open, otherwise (or offline) the form shows.
+  open, otherwise (or offline) the form shows. The age is checked again,
+  without the server, each time the Game side comes back into view (a swipe
+  back, or reopening the app on it), so an app left open past day 60 shuts
+  the pages too. The weight's server calls run one at a time, so a slow
+  background refresh can't undo a save made while it was on its way.
 - **Weight dialog** (from Career): the same field, pre-filled. Saving
   restarts the 60-day clock, even with an unchanged number.
 - Saving needs a connection, like other profile edits; offline shows the
@@ -122,11 +128,16 @@ Also mirrored in `supabase/schema.sql`.
   `weight desc, reps desc, performed_at asc`. Returns nothing unless the
   target is the caller or their profile is public. Raw sets are never
   exposed.
-- **Storage bucket `avatars`**, public read. Insert/update/delete on
-  `storage.objects` only where `bucket_id = 'avatars'` and the first folder
-  is the caller's id. Object path: `<user id>/avatar.jpg`. The profile's
-  `avatar_url` stores the public URL plus `?v=<upload millis>` so phones
-  fetch the new picture instead of a cached one.
+- **Storage bucket `avatars`**, public read, at most 2 MB per file, JPEG
+  only. Each user has one object, `<user id>/avatar.jpg`; select, insert,
+  update and delete on `storage.objects` are allowed only for that exact
+  name. Storage needs the select policy too: an upload with upsert and a
+  remove both read the row first (without it uploads are refused and
+  removes delete nothing). The profile's `avatar_url` stores the public URL
+  plus `?v=<upload millis>` so phones fetch the new picture instead of a
+  cached one. Anyone can write any address into their own `avatar_url`, so
+  the app shows a photo only when the link is that player's own object in
+  this project's bucket; any other link is dropped as it arrives.
 - Both functions: `grant execute ... to authenticated`, `revoke ... from
   anon, public`, `set search_path = public`.
 
@@ -163,7 +174,8 @@ must not be installed on the phone before it has run.
   - `BodyWeightCubit`: phone copy then server; `save`, `setVisible`;
     exposes whether the gate is shut. Provided above the Game interface in
     `BottomNavigation`, shared by the gate and Career.
-  - `CareerCubit`: own profile, PRs (reloaded when the tab is entered), photo
+  - `CareerCubit`: own profile, PRs (reloaded when the tab is entered, and
+    when the Game side comes back into view with Career open), photo
     change/remove.
   - `PlayerSearchCubit`: debounced search, excludes self.
   - `PlayerCareerCubit`: another player's profile, visible weight and

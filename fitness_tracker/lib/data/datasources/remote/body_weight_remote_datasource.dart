@@ -6,7 +6,8 @@ abstract class BodyWeightRemoteDataSource {
   /// The signed-in user's own row, or null when they have never set one.
   Future<BodyWeight?> fetchOwn(String userId);
 
-  /// Inserts or replaces the signed-in user's weight.
+  /// Inserts or replaces the signed-in user's weight and weighing date,
+  /// leaving an existing row's visibility as it is.
   Future<BodyWeight> upsert(String userId, BodyWeight weight);
 
   /// Shows or hides the signed-in user's weight from other players.

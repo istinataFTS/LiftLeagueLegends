@@ -11,7 +11,7 @@ import '../datasources/remote/body_weight_remote_datasource.dart';
 import '../dtos/supabase/supabase_body_weight_dto.dart';
 
 class BodyWeightRepositoryImpl implements BodyWeightRepository {
-  const BodyWeightRepositoryImpl({
+  BodyWeightRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
   });
@@ -20,6 +20,19 @@ class BodyWeightRepositoryImpl implements BodyWeightRepository {
 
   /// Holds the phone copy ([AppMetadataKeys.cachedBodyWeight]).
   final AppMetadataLocalDataSource localDataSource;
+
+  /// The end of the last own-weight server call. [fetch], [save] and
+  /// [setVisible] run one after another: the Game side refreshes the weight
+  /// in the background as it opens, and a slow refresh answered before a
+  /// save could otherwise land after it, putting the old weight back on the
+  /// phone and on screen.
+  Future<void> _lastCall = Future<void>.value();
+
+  Future<T> _inTurn<T>(Future<T> Function() call) {
+    final Future<T> result = _lastCall.then((_) => call());
+    _lastCall = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
   @override
   Future<Either<Failure, BodyWeight?>> getCached(String userId) {
@@ -39,20 +52,24 @@ class BodyWeightRepositoryImpl implements BodyWeightRepository {
 
   @override
   Future<Either<Failure, BodyWeight?>> fetch(String userId) {
-    return RepositoryGuard.run(() async {
-      final BodyWeight? weight = await remoteDataSource.fetchOwn(userId);
-      if (weight != null) await _keepOnPhone(userId, weight);
-      return weight;
-    });
+    return _inTurn(
+      () => RepositoryGuard.run(() async {
+        final BodyWeight? weight = await remoteDataSource.fetchOwn(userId);
+        if (weight != null) await _keepOnPhone(userId, weight);
+        return weight;
+      }),
+    );
   }
 
   @override
   Future<Either<Failure, BodyWeight>> save(String userId, BodyWeight weight) {
-    return RepositoryGuard.run(() async {
-      final BodyWeight saved = await remoteDataSource.upsert(userId, weight);
-      await _keepOnPhone(userId, saved);
-      return saved;
-    });
+    return _inTurn(
+      () => RepositoryGuard.run(() async {
+        final BodyWeight saved = await remoteDataSource.upsert(userId, weight);
+        await _keepOnPhone(userId, saved);
+        return saved;
+      }),
+    );
   }
 
   @override
@@ -60,14 +77,16 @@ class BodyWeightRepositoryImpl implements BodyWeightRepository {
     String userId,
     bool isVisible,
   ) {
-    return RepositoryGuard.run(() async {
-      final BodyWeight saved = await remoteDataSource.updateVisibility(
-        userId,
-        isVisible,
-      );
-      await _keepOnPhone(userId, saved);
-      return saved;
-    });
+    return _inTurn(
+      () => RepositoryGuard.run(() async {
+        final BodyWeight saved = await remoteDataSource.updateVisibility(
+          userId,
+          isVisible,
+        );
+        await _keepOnPhone(userId, saved);
+        return saved;
+      }),
+    );
   }
 
   @override

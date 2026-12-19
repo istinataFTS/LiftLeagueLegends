@@ -12,6 +12,7 @@ import 'package:fitness_tracker/features/game/application/body_weight_cubit.dart
 import 'package:fitness_tracker/features/game/application/career_cubit.dart';
 import 'package:fitness_tracker/features/game/application/player_search_cubit.dart';
 import 'package:fitness_tracker/features/game/game.dart';
+import 'package:fitness_tracker/features/game/presentation/career_format.dart';
 import 'package:fitness_tracker/features/game/presentation/widgets/body_weight_form.dart';
 import 'package:fitness_tracker/features/game/presentation/widgets/career_player_card.dart';
 import 'package:fitness_tracker/features/settings/application/app_settings_cubit.dart';
@@ -219,8 +220,39 @@ void main() {
       expect(BodyWeightForm.parseKg(' 30 ', WeightUnit.kilograms), 30);
     });
 
-    test('converts pounds and keeps one decimal', () {
-      expect(BodyWeightForm.parseKg('180', WeightUnit.pounds), 81.6);
+    test('converts pounds without losing the number typed', () {
+      final double? kg = BodyWeightForm.parseKg('180', WeightUnit.pounds);
+
+      expect(kg, closeTo(81.647, 0.001));
+      expect(CareerFormat.weight(kg!, WeightUnit.pounds), '180 lbs');
+      expect(CareerFormat.weightNumber(kg, WeightUnit.pounds), '180');
+      // 197 lb comes back from kilograms as 197.00000000000003 lb.
+      expect(
+        CareerFormat.weight(
+          BodyWeightForm.parseKg('197', WeightUnit.pounds)!,
+          WeightUnit.pounds,
+        ),
+        '197 lbs',
+      );
+      expect(
+        CareerFormat.weight(
+          BodyWeightForm.parseKg('180.5', WeightUnit.pounds)!,
+          WeightUnit.pounds,
+        ),
+        '180.5 lbs',
+      );
+    });
+
+    test('accepts both ends of the range it shows', () {
+      expect(BodyWeightForm.rangeIn(WeightUnit.kilograms), (30, 300));
+      expect(BodyWeightForm.parseKg('30', WeightUnit.kilograms), 30);
+      expect(BodyWeightForm.parseKg('300', WeightUnit.kilograms), 300);
+
+      expect(BodyWeightForm.rangeIn(WeightUnit.pounds), (67, 661));
+      expect(BodyWeightForm.parseKg('67', WeightUnit.pounds), isNotNull);
+      expect(BodyWeightForm.parseKg('661', WeightUnit.pounds), isNotNull);
+      expect(BodyWeightForm.parseKg('66', WeightUnit.pounds), isNull);
+      expect(BodyWeightForm.parseKg('661.4', WeightUnit.pounds), isNull);
     });
 
     test('refuses weights outside 30-300 kg and non-numbers', () {
@@ -246,7 +278,7 @@ void main() {
     await tester.tap(find.byKey(BodyWeightFormKeys.save));
     await tester.pump();
 
-    expect(find.text('Enter a weight between 66 and 661 lbs.'), findsOneWidget);
+    expect(find.text('Enter a weight between 67 and 661 lbs.'), findsOneWidget);
     verifyNever(() => weight.save(any()));
   });
 }

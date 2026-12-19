@@ -50,6 +50,7 @@ class _BottomNavigationState extends State<BottomNavigation> {
   static const int _careerTabIndex = 3;
 
   static const int _trainingInterface = 0;
+  static const int _gameInterface = 1;
 
   /// The same motion the bar used for a move between two pages.
   static const Duration _interfaceMotion = Duration(milliseconds: 260);
@@ -59,12 +60,37 @@ class _BottomNavigationState extends State<BottomNavigation> {
   /// The interface a swipe last settled on.
   int _interface = _trainingInterface;
 
+  /// The Game page open behind the bar. The Game pages start at Play, and
+  /// again each time the weight gate closes and reopens them.
+  int _gamePage = 0;
+
+  /// The Game side came into view with Career open; its PRs are re-read
+  /// once the swipe has settled, so the read never shares the swipe's
+  /// frames.
+  bool _careerReloadPending = false;
+
   bool _didRequestNutritionLogData = false;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+  }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _interfaceController.dispose();
     super.dispose();
+  }
+
+  /// The app can sit in the background for days with the Game side open.
+  void _onResume() {
+    if (_interface == _gameInterface) {
+      context.read<BodyWeightCubit>().recheckAge();
+    }
   }
 
   void _showInterface(int index) {
@@ -81,6 +107,26 @@ class _BottomNavigationState extends State<BottomNavigation> {
     if (_interface == index) return;
     _releaseKeyboard();
     setState(() => _interface = index);
+    if (index == _gameInterface) _onGameShown();
+  }
+
+  /// Back on the Game side: the weight may have aged past the limit, and a
+  /// set logged on the Training side may be a new PR on the Career open
+  /// there.
+  void _onGameShown() {
+    context.read<BodyWeightCubit>().recheckAge();
+    _careerReloadPending = _gamePage == _careerTabIndex;
+  }
+
+  /// The interfaces stopped moving (a swipe or the row's animation ended).
+  bool _onInterfaceScrollEnd(ScrollEndNotification notification) {
+    // Deeper notifications come from the pages' own lists.
+    if (notification.depth != 0 || !_careerReloadPending) return false;
+    _careerReloadPending = false;
+    if (_interface == _gameInterface && _gamePage == _careerTabIndex) {
+      unawaited(context.read<CareerCubit>().reloadRecords());
+    }
+    return false;
   }
 
   /// The interface left stays alive out of sight. A field still focused on
@@ -187,6 +233,7 @@ class _BottomNavigationState extends State<BottomNavigation> {
   /// Career's PRs come from the phone's sets; re-read them on each visit so
   /// a set logged since shows.
   void _onGamePageEntered(int index) {
+    _gamePage = index;
     if (index == _careerTabIndex) {
       unawaited(context.read<CareerCubit>().reloadRecords());
     }
@@ -234,34 +281,38 @@ class _BottomNavigationState extends State<BottomNavigation> {
               child: MediaQuery.removePadding(
                 context: context,
                 removeTop: true,
-                child: PageView(
-                  controller: _interfaceController,
-                  onPageChanged: _onInterfaceChanged,
-                  children: <Widget>[
-                    _KeepAlivePage(
-                      child: InterfaceShell(
-                        destinations: ShellDestinations.training,
-                        pageBuilder: _buildTrainingPage,
-                        onPageEntered: _initializeTabIfNeeded,
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: _onInterfaceScrollEnd,
+                  child: PageView(
+                    controller: _interfaceController,
+                    onPageChanged: _onInterfaceChanged,
+                    children: <Widget>[
+                      _KeepAlivePage(
+                        child: InterfaceShell(
+                          destinations: ShellDestinations.training,
+                          pageBuilder: _buildTrainingPage,
+                          onPageEntered: _initializeTabIfNeeded,
+                        ),
                       ),
-                    ),
-                    _KeepAlivePage(
-                      // The game's own messenger: sharing the app's put a
-                      // game page's message over Training as well, since a
-                      // messenger shows its message in every top-level
-                      // Scaffold it serves. Training keeps the app's, which
-                      // dialogs and sheets pushed above the shell report to.
-                      child: ScaffoldMessenger(
-                        child: _BodyWeightGate(
-                          child: InterfaceShell(
-                            destinations: ShellDestinations.game,
-                            pageBuilder: _buildGamePage,
-                            onPageEntered: _onGamePageEntered,
+                      _KeepAlivePage(
+                        // The game's own messenger: sharing the app's put a
+                        // game page's message over Training as well, since a
+                        // messenger shows its message in every top-level
+                        // Scaffold it serves. Training keeps the app's, which
+                        // dialogs and sheets pushed above the shell report to.
+                        child: ScaffoldMessenger(
+                          child: _BodyWeightGate(
+                            onPagesClosed: () => _gamePage = 0,
+                            child: InterfaceShell(
+                              destinations: ShellDestinations.game,
+                              pageBuilder: _buildGamePage,
+                              onPageEntered: _onGamePageEntered,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -297,13 +348,20 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
 /// The Game pages once the body weight is fresh; the weight form while it
 /// is missing or too old; a spinner while it is being checked.
 class _BodyWeightGate extends StatelessWidget {
-  const _BodyWeightGate({required this.child});
+  const _BodyWeightGate({required this.onPagesClosed, required this.child});
 
+  /// The Game pages were taken down; they open at Play when they return.
+  final VoidCallback onPagesClosed;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<BodyWeightCubit, BodyWeightState>(
+    return BlocConsumer<BodyWeightCubit, BodyWeightState>(
+      listenWhen: (BodyWeightState a, BodyWeightState b) =>
+          a.status == BodyWeightStatus.ready &&
+          b.status != BodyWeightStatus.ready,
+      listener: (BuildContext context, BodyWeightState state) =>
+          onPagesClosed(),
       buildWhen: (BodyWeightState a, BodyWeightState b) => a.status != b.status,
       builder: (BuildContext context, BodyWeightState state) {
         switch (state.status) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/constants/app_metadata_keys.dart';
 import 'package:fitness_tracker/core/errors/failures.dart';
@@ -123,6 +125,53 @@ void main() {
         verifyNever(() => local.writeJsonObject(any(), any()));
       },
     );
+
+    test('waits for a refresh already on its way, so it lands last', () async {
+      final BodyWeight older = weight.copyWith(weightKg: 79);
+      final Completer<BodyWeight?> slowRefresh = Completer<BodyWeight?>();
+      when(
+        () => remote.fetchOwn('user-1'),
+      ).thenAnswer((_) => slowRefresh.future);
+      when(
+        () => remote.upsert('user-1', weight),
+      ).thenAnswer((_) async => weight);
+
+      final refreshing = sut.fetch('user-1');
+      final saving = sut.save('user-1', weight);
+      await pumpEventQueue();
+      verifyNever(() => remote.upsert(any(), any()));
+
+      slowRefresh.complete(older);
+      await refreshing;
+      await saving;
+
+      verifyInOrder(<void Function()>[
+        () => local.writeJsonObject(
+          AppMetadataKeys.cachedBodyWeight,
+          cacheFor('user-1', older),
+        ),
+        () => local.writeJsonObject(
+          AppMetadataKeys.cachedBodyWeight,
+          cacheFor('user-1', weight),
+        ),
+      ]);
+    });
+
+    test('still runs after a refresh that failed', () async {
+      when(
+        () => remote.fetchOwn('user-1'),
+      ).thenThrow(const NetworkSyncException('no route'));
+      when(
+        () => remote.upsert('user-1', weight),
+      ).thenAnswer((_) async => weight);
+
+      final refreshing = sut.fetch('user-1');
+      expect(
+        await sut.save('user-1', weight),
+        Right<Failure, BodyWeight>(weight),
+      );
+      expect((await refreshing).isLeft(), isTrue);
+    });
   });
 
   test('setVisible updates the server and the phone copy', () async {

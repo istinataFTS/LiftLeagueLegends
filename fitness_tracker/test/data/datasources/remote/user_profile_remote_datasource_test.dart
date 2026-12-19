@@ -3,8 +3,11 @@ import 'package:fitness_tracker/data/datasources/remote/supabase_user_profile_re
 import 'package:fitness_tracker/data/datasources/remote/supabase_client_provider.dart';
 import 'package:fitness_tracker/core/errors/sync_exceptions.dart';
 import 'package:fitness_tracker/domain/entities/user_profile.dart';
+import 'package:fitness_tracker/domain/entities/user_profile_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../support/fake_supabase_server.dart';
 
 class _MockSupabaseClientProvider extends Mock
     implements SupabaseClientProvider {}
@@ -91,6 +94,81 @@ void main() {
 
     test('leaves ordinary usernames alone', () {
       expect(escapeLikePattern('marin99'), 'marin99');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // SupabaseUserProfileRemoteDataSource against a stand-in server: what the
+  // real client sends and what the app keeps from the answer.
+  // ---------------------------------------------------------------------------
+  group('SupabaseUserProfileRemoteDataSource on the wire', () {
+    late FakeSupabaseServer server;
+    late SupabaseUserProfileRemoteDataSource sut;
+
+    setUp(() async {
+      server = await FakeSupabaseServer.start();
+      sut = SupabaseUserProfileRemoteDataSource(
+        clientProvider: server.clientProvider,
+      );
+    });
+
+    tearDown(() => server.close());
+
+    String photoOf(String userId) =>
+        '${server.url}/storage/v1/object/public/avatars/$userId/avatar.jpg';
+
+    test('search matches "_" and "%" literally', () async {
+      await sut.searchByUsername(' bob_1% ');
+
+      final FakeSupabaseRequest request = server.requests.single;
+      expect(request.uri.path, '/rest/v1/user_profiles');
+      expect(request.uri.queryParameters['username'], r'ilike.%bob\_1\%%');
+    });
+
+    test('search keeps only photos stored in the player\'s own slot', () async {
+      server.respond = (_) => <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'u1',
+          'username': 'own_photo',
+          'avatar_url': '${photoOf('u1')}?v=1766100000000',
+        },
+        <String, dynamic>{
+          'id': 'u2',
+          'username': 'elsewhere',
+          'avatar_url': 'https://tracker.example/pixel.png',
+        },
+        <String, dynamic>{
+          'id': 'u3',
+          'username': 'borrowed',
+          'avatar_url': photoOf('u1'),
+        },
+        <String, dynamic>{'id': 'u4', 'username': 'no_photo'},
+      ];
+
+      final List<UserProfileSummary> found = await sut.searchByUsername('o');
+
+      expect(found.map((UserProfileSummary p) => p.avatarUrl), <String?>[
+        '${photoOf('u1')}?v=1766100000000',
+        null,
+        null,
+        null,
+      ]);
+    });
+
+    test('a profile keeps only a photo stored in its own slot', () async {
+      server.respond = (_) => <String, dynamic>{
+        'id': 'u2',
+        'username': 'elsewhere',
+        'avatar_url': 'https://tracker.example/pixel.png',
+        'is_public': true,
+        'created_at': '2026-12-01T00:00:00Z',
+        'updated_at': '2026-12-01T00:00:00Z',
+      };
+
+      final UserProfile? profile = await sut.getProfile('u2');
+
+      expect(profile?.username, 'elsewhere');
+      expect(profile?.avatarUrl, isNull);
     });
   });
 }

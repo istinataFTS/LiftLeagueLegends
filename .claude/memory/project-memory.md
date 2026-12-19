@@ -198,6 +198,15 @@ bring it back, so it is frozen, not abandoned.
 
 ## Gotchas
 
+- **Supabase Storage policies.** An upload with `upsert: true` needs
+  select, insert and update policies on `storage.objects`, and `remove()`
+  needs select and delete. Without the select policy the upload is refused
+  and the remove silently deletes nothing (found in the Career review,
+  2026-12-19; Supabase's "Storage permissions" page lists each operation).
+  To check policies without the Supabase CLI, load stand-ins for
+  `auth.uid()` and `storage.objects` into a `postgres:16-alpine` container
+  and run the same `insert … on conflict do update … returning` /
+  `delete … returning` as the authenticated role.
 - **Supabase pauses.** The free project `wxgmhxfqeftfuahhavbi` auto-pauses
   after about a week idle. The host then gives NXDOMAIN and sign-in fails;
   restore it from the dashboard.

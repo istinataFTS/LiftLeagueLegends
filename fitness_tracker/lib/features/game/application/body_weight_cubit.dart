@@ -114,6 +114,18 @@ class BodyWeightCubit extends Cubit<BodyWeightState> {
     );
   }
 
+  /// Closes the Game pages again once the weight has passed
+  /// [BodyWeight.maxAge]. [load] checks only when the cubit starts, and the
+  /// app can stay open for days; this is called whenever the Game side comes
+  /// back into view. Needs no connection.
+  void recheckAge() {
+    final BodyWeight? weight = state.weight;
+    if (state.status != BodyWeightStatus.ready || weight == null) return;
+    if (weight.isStaleAt(_clock.now())) {
+      emit(state.copyWith(status: BodyWeightStatus.needed));
+    }
+  }
+
   /// Saves [weightKg] as weighed now, restarting the 60-day clock. Returns
   /// whether it was saved; otherwise [BodyWeightState.errorMessage] says why.
   Future<bool> save(double weightKg) async {

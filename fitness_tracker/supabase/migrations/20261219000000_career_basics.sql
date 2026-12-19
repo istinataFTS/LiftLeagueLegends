@@ -3,7 +3,7 @@
 -- Body weight (owner-only table; other players read it only through
 -- player_body_weight when the owner shows it), other players' PRs (best set
 -- per exercise name through player_records — raw sets stay owner-only), and
--- a public avatars bucket that each user writes only inside their own folder.
+-- a public avatars bucket where each user has one photo only they can change.
 
 -- ---------------------------------------------------------------------------
 -- player_body_weights
@@ -102,11 +102,30 @@ grant execute on function public.player_body_weight(uuid) to authenticated;
 grant execute on function public.player_records(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- avatars bucket: anyone can read; each user writes only <their id>/...
+-- avatars bucket: anyone can read a photo by its link. Each user has one
+-- file, <their id>/avatar.jpg, and only they can write, replace or delete
+-- it. The select policy is needed as well: Storage reads the row before an
+-- upload that may overwrite (upsert) and before a remove, so without it
+-- uploads are refused and removes delete nothing. It also keeps listing to
+-- the user's own file.
+-- 2 MB and JPEG only: a 512 px photo is far smaller, and nothing else (big
+-- files, web pages) can be stored and served from the project.
 -- ---------------------------------------------------------------------------
-insert into storage.buckets (id, name, public)
-values ('avatars', 'avatars', true)
-on conflict (id) do nothing;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 2097152, array['image/jpeg'])
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "avatars: owner select" on storage.objects;
+create policy "avatars: owner select"
+  on storage.objects for select
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and name = auth.uid()::text || '/avatar.jpg'
+  );
 
 drop policy if exists "avatars: owner insert" on storage.objects;
 create policy "avatars: owner insert"
@@ -114,7 +133,7 @@ create policy "avatars: owner insert"
   to authenticated
   with check (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and name = auth.uid()::text || '/avatar.jpg'
   );
 
 drop policy if exists "avatars: owner update" on storage.objects;
@@ -123,7 +142,11 @@ create policy "avatars: owner update"
   to authenticated
   using (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and name = auth.uid()::text || '/avatar.jpg'
+  )
+  with check (
+    bucket_id = 'avatars'
+    and name = auth.uid()::text || '/avatar.jpg'
   );
 
 drop policy if exists "avatars: owner delete" on storage.objects;
@@ -132,5 +155,5 @@ create policy "avatars: owner delete"
   to authenticated
   using (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = auth.uid()::text
+    and name = auth.uid()::text || '/avatar.jpg'
   );

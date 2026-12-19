@@ -38,9 +38,18 @@ class SupabaseBodyWeightRemoteDataSource implements BodyWeightRemoteDataSource {
     return RemoteDatasourceGuard.run(() async {
       _requireConfigured('upsert');
 
+      // Visibility changes only through updateVisibility: a new row starts
+      // shown, an existing one keeps what the player chose. Sending it here
+      // could show a hidden weight again when the app didn't know it was
+      // hidden (a new install that couldn't reach the server at first).
+      final Map<String, dynamic> row = SupabaseBodyWeightDto.fromEntity(
+        userId,
+        weight,
+      ).toMap()..remove('is_visible');
+
       final dynamic data = await clientProvider.client
           .from(_tableName)
-          .upsert(SupabaseBodyWeightDto.fromEntity(userId, weight).toMap())
+          .upsert(row)
           .select()
           .single();
 

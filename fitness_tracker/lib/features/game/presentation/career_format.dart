@@ -31,6 +31,15 @@ class CareerFormat {
 
   static String date(DateTime date) => DateFormat('d MMM yyyy').format(date);
 
+  /// A body weight in [unit], e.g. `180 lbs`.
   static String weight(double kilograms, WeightUnit unit) =>
-      WeightUnitUtils.formatForDisplay(kilograms, unit);
+      '${weightNumber(kilograms, unit)} ${WeightUnitUtils.unitLabel(unit)}';
+
+  /// A body weight in [unit] to one decimal, without the unit. Weights are
+  /// stored in kilograms, so 180 lb comes back as 179.99999… lb; rounding
+  /// first shows the number the user typed.
+  static String weightNumber(double kilograms, WeightUnit unit) {
+    final double inUnit = WeightUnitUtils.fromStoredKilograms(kilograms, unit);
+    return WeightUnitUtils.formatNumber((inUnit * 10).roundToDouble() / 10);
+  }
 }
