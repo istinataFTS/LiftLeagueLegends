@@ -5,15 +5,18 @@ import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/meal.dart';
+import 'package:fitness_tracker/features/game/game.dart';
 import 'package:fitness_tracker/features/history/history.dart';
 import 'package:fitness_tracker/features/home/home.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/features/library/application/meal_bloc.dart';
+import 'package:fitness_tracker/features/library/library.dart';
 import 'package:fitness_tracker/features/log/log.dart';
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
 import 'package:fitness_tracker/features/settings/application/app_settings_cubit.dart';
 import 'package:fitness_tracker/features/settings/presentation/settings_scope.dart';
 import 'package:fitness_tracker/presentation/navigation/bottom_navigation.dart';
+import 'package:fitness_tracker/presentation/navigation/interface_shell.dart';
 import 'package:fitness_tracker/presentation/navigation/lift_bottom_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -272,20 +275,20 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('swiping left moves to the next page and loads its data', (
+  testWidgets('a swipe does not move between training pages', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    // Home → Log. The swipe is the primary way between the five pages, so it
-    // has to run the same tab-entry loads the bar's own taps do.
-    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+    // Pages inside an interface are reached from the bar only; a sideways
+    // swipe belongs to switching interface.
+    await tester.fling(find.byType(HomePage), const Offset(-400, 0), 1000);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
-    verify(() => exerciseBloc.add(LoadExercisesEvent())).called(1);
-    verify(() => mealBloc.add(LoadMealsEvent())).called(1);
+    verifyNever(() => exerciseBloc.add(LoadExercisesEvent()));
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
   });
 
   FixedScrollMetrics metricsFor({
@@ -313,7 +316,7 @@ void main() {
     double maxScrollExtent = 400,
     Axis axis = Axis.vertical,
   }) {
-    final BuildContext context = tester.element(find.byType(PageView));
+    final BuildContext context = tester.element(find.byType(HomePage));
     final FixedScrollMetrics metrics = metricsFor(
       pixels: pixels,
       maxScrollExtent: maxScrollExtent,
@@ -353,7 +356,7 @@ void main() {
     double pixels = 200,
     double maxScrollExtent = 400,
   }) {
-    final BuildContext context = tester.element(find.byType(PageView));
+    final BuildContext context = tester.element(find.byType(HomePage));
     ScrollEndNotification(
       metrics: metricsFor(pixels: pixels, maxScrollExtent: maxScrollExtent),
       context: context,
@@ -379,7 +382,7 @@ void main() {
     int frames = 30,
     double maxScrollExtent = 2000,
   }) async {
-    final BuildContext context = tester.element(find.byType(PageView));
+    final BuildContext context = tester.element(find.byType(HomePage));
     UserScrollNotification(
       metrics: metricsFor(pixels: from, maxScrollExtent: maxScrollExtent),
       context: context,
@@ -454,18 +457,19 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final Size screen = tester.getSize(find.byType(BottomNavigation));
-    expect(tester.getSize(find.byType(PageView)), screen);
+    // The page fills its interface, bar area included.
+    final Size shell = tester.getSize(find.byType(InterfaceShell));
+    expect(tester.getSize(find.byType(HomePage)), shell);
 
     userScroll(tester, delta: 40);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(barShown(tester), inExclusiveRange(0, 1));
-    expect(tester.getSize(find.byType(PageView)), screen);
+    expect(tester.getSize(find.byType(HomePage)), shell);
 
     await settleBar(tester);
     expect(barShown(tester), 0);
-    expect(tester.getSize(find.byType(PageView)), screen);
+    expect(tester.getSize(find.byType(HomePage)), shell);
   });
 
   testWidgets('the pages are told how much room the bar takes', (
@@ -649,7 +653,7 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final BuildContext context = tester.element(find.byType(PageView));
+    final BuildContext context = tester.element(find.byType(HomePage));
     ScrollUpdateNotification(
       metrics: metricsFor(),
       context: context,
@@ -682,30 +686,33 @@ void main() {
     expect(barShown(tester), 1);
   });
 
-  testWidgets(
-    'a short page beside the active one does not bring the bar back',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(buildSubject());
-      await tester.pump();
-      // Let the neighbours build, as they do while a page sits still.
-      await tester.pump(const Duration(seconds: 1));
+  testWidgets('a short page that is not shown does not bring the bar back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+    // Visit Log so it is built and kept, then come back to Home.
+    await tester.tap(find.text('LOG'));
+    await tester.pump();
+    await tester.tap(find.text('HOME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-      userScroll(tester, delta: 40);
-      await settleBar(tester);
-      expect(barShown(tester), 0);
+    userScroll(tester, delta: 40);
+    await settleBar(tester);
+    expect(barShown(tester), 0);
 
-      final BuildContext neighbour = tester.element(
-        find.byType(LogPage, skipOffstage: false),
-      );
-      ScrollMetricsNotification(
-        metrics: metricsFor(maxScrollExtent: 0),
-        context: neighbour,
-      ).dispatch(neighbour);
-      await settleBar(tester);
+    final BuildContext neighbour = tester.element(
+      find.byType(LogPage, skipOffstage: false),
+    );
+    ScrollMetricsNotification(
+      metrics: metricsFor(maxScrollExtent: 0),
+      context: neighbour,
+    ).dispatch(neighbour);
+    await settleBar(tester);
 
-      expect(barShown(tester), 0);
-    },
-  );
+    expect(barShown(tester), 0);
+  });
 
   testWidgets('a horizontal swipe does not move the bar', (
     WidgetTester tester,
@@ -726,7 +733,7 @@ void main() {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
 
-    final BuildContext context = tester.element(find.byType(PageView));
+    final BuildContext context = tester.element(find.byType(HomePage));
     UserScrollNotification(
       metrics: metricsFor(),
       context: context,
@@ -804,22 +811,38 @@ void main() {
     expect(barShown(tester), 1);
   });
 
-  testWidgets('the pages either side are built while the page sits still', (
+  testWidgets('a page is built the first time it is opened', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(buildSubject());
     await tester.pump();
-    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
-
-    // Built off screen before the swipe that reveals it, so the swipe
-    // doesn't pay for building it.
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(LogPage, skipOffstage: false), findsOneWidget);
+    expect(find.byType(LogPage, skipOffstage: false), findsNothing);
 
     await tester.tap(find.text('LOG'));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(HistoryPage, skipOffstage: false), findsOneWidget);
+    expect(find.byType(LogPage), findsOneWidget);
+  });
+
+  testWidgets('a page keeps its state when the bar leaves it and comes back', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(buildSubject());
+    await tester.pump();
+
+    await tester.tap(find.text('LIBRARY'));
+    await tester.pump();
+    final State<StatefulWidget> library = tester.state(
+      find.byType(LibraryPage),
+    );
+
+    await tester.tap(find.text('HOME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('LIBRARY'));
+    await tester.pump();
+
+    expect(tester.state(find.byType(LibraryPage)), same(library));
   });
 
   testWidgets('moving between pages leaves the pages already built alone', (
@@ -829,8 +852,8 @@ void main() {
     await tester.pump();
 
     // Home → Log → History builds all three.
-    for (int i = 0; i < 2; i++) {
-      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+    for (final String label in <String>['LOG', 'HISTORY']) {
+      await tester.tap(find.text(label));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
     }
@@ -1040,4 +1063,219 @@ void main() {
       verify(() => exerciseBloc.add(LoadExercisesEvent())).called(2);
     },
   );
+
+  group('two interfaces', () {
+    Future<void> swipe(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    int selectedTab(WidgetTester tester) =>
+        tester.widget<LiftBottomNav>(find.byType(LiftBottomNav)).selectedIndex;
+
+    testWidgets('swiping left opens the game on Play', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await swipe(tester, -400);
+
+      expect(find.byType(PlayPage), findsOneWidget);
+      expect(find.text('PLAY'), findsOneWidget);
+      expect(find.text('HOME'), findsNothing);
+    });
+
+    testWidgets('swiping right returns to training on the page it was on', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await tester.tap(find.text('HISTORY'));
+      await tester.pump();
+
+      await swipe(tester, -400);
+      await swipe(tester, 400);
+
+      expect(find.byType(HistoryPage), findsOneWidget);
+      expect(selectedTab(tester), 2);
+    });
+
+    testWidgets('the game remembers its page', (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await swipe(tester, 400);
+      await swipe(tester, -400);
+
+      expect(find.byType(PlayersPage), findsOneWidget);
+      expect(selectedTab(tester), 3);
+    });
+
+    testWidgets('tapping GAME and TRAINING at the top switches interface', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await tester.tap(find.text('GAME'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(PlayPage), findsOneWidget);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(HomePage), findsOneWidget);
+    });
+
+    testWidgets('back on the game returns to training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+
+      final bool handled = await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(handled, isTrue);
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(BottomNavigation), findsOneWidget);
+    });
+
+    testWidgets('back on training is left to the app', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      final PopScope<Object?> scope = tester.widget<PopScope<Object?>>(
+        find.descendant(
+          of: find.byType(BottomNavigation),
+          matching: find.byType(PopScope<Object?>),
+        ),
+      );
+      expect(scope.canPop, isTrue);
+    });
+
+    // A field left focused on the side swiped away kept the keyboard up and
+    // took the typing; each keystroke then scrolled the interfaces part-way
+    // to bring its hidden caret into view.
+    testWidgets('switching interface lets go of the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(
+        tester.binding.focusManager.primaryFocus?.context?.widget,
+        isNot(isA<EditableText>()),
+      );
+    });
+
+    testWidgets('changing page from the bar lets go of the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('PLAYERS'));
+      await tester.pump();
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+
+      await tester.tap(find.text('PLAY'));
+      await tester.pump();
+
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    // Both interfaces' Scaffolds used to share the app's messenger, so a
+    // game page's "Coming soon" also showed over Home.
+    testWidgets('a game message does not show on training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('SOLO MATCH'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(find.text('Coming soon'), findsOneWidget);
+
+      await tester.tap(find.text('TRAINING'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.text('Coming soon'), findsNothing);
+    });
+
+    testWidgets('a loadout pick survives a trip to training', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+      await tester.tap(find.text('LOADOUT'));
+      await tester.pump();
+      await tester.tap(find.text('Mike Mentzer'));
+      await tester.pump();
+
+      await swipe(tester, 400);
+      await swipe(tester, -400);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('loadout-Mike Mentzer')),
+          matching: find.byIcon(Icons.check),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    // Each interface has its own bar: hiding one must not hide the other.
+    testWidgets('scrolling a game page hides only the game bar', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipe(tester, -400);
+
+      final BuildContext play = tester.element(find.byType(PlayPage));
+      final FixedScrollMetrics metrics = metricsFor();
+      UserScrollNotification(
+        metrics: metrics,
+        context: play,
+        direction: ScrollDirection.reverse,
+      ).dispatch(play);
+      ScrollUpdateNotification(
+        metrics: metrics,
+        context: play,
+        scrollDelta: 40,
+      ).dispatch(play);
+      await settleBar(tester);
+      expect(barShown(tester), 0);
+
+      await swipe(tester, 400);
+      expect(barShown(tester), 1);
+    });
+  });
 }

@@ -58,6 +58,7 @@ final class StateFreshnessChecker {
   /// The seven features tracked in the codebase map. Alphabetical.
   static const Set<String> _requiredFeatures = {
     'auth',
+    'game',
     'history',
     'home',
     'library',

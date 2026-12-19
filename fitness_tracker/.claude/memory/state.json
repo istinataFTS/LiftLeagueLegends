@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedAt": "2026-12-02",
-  "fingerprint": "3f2c6aafe4b291a6",
+  "fingerprint": "92514bd7e517070f",
   "features": {
     "auth": {
       "summary": "Authentication cubits for sign-in, sign-up, and OTP verification.",
@@ -198,6 +198,19 @@
       ],
       "notes": "AppSettingsCubit is registered as lazySingleton (intentional waiver — reason: app-wide settings state read by multiple pages; a factory would let instances diverge — see register_settings_module.dart:11 and KNOWN_ISSUES.md #blocs-must-be-factories-repositories-singletons). AppSettingsRepository now exposes Stream<AppSettings> watchSettings() with behavior-subject semantics (replay-last-value on subscribe, re-emit after each successful save).",
       "fingerprint": "156c97a24e604fb5"
+    },
+    "game": {
+      "summary": "Game interface pages (Play, Loadout, Leaderboards, Players) shown beside the training app; static for now, no game logic.",
+      "paths": [
+        "lib/features/game/"
+      ],
+      "blocs": [],
+      "repositories": [],
+      "useCases": [],
+      "injectionModule": [],
+      "tables": [],
+      "notes": "Reached by swiping from the training interface (lib/presentation/navigation/bottom_navigation.dart hosts both interfaces, each an InterfaceShell). No BLoC or DI yet: Loadout and Leaderboards keep their selection in widget state; Leaderboards shows sample rows. Trainer names are real-people placeholders until release.",
+      "fingerprint": "aee2ddf53e84b9a2"
     }
   }
 }

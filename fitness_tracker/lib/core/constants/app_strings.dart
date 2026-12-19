@@ -37,6 +37,12 @@ class AppStrings {
   static const String navTargets = 'Targets';
   static const String navProfile = 'Profile';
   static const String navExercises = 'Exercises';
+  static const String navPlay = 'Play';
+  static const String navLoadout = 'Loadout';
+  static const String navLeaderboards = 'Leaderboards';
+  static const String navPlayers = 'Players';
+  static const String interfaceTraining = 'Training';
+  static const String interfaceGame = 'Game';
 
   // ==================== Web Platform Messages ====================
   static const String webMobileOnlyTitle = 'Mobile Only App';

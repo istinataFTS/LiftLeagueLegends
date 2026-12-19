@@ -1,10 +1,13 @@
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
 import 'package:fitness_tracker/presentation/navigation/lift_bottom_nav.dart';
+import 'package:fitness_tracker/presentation/navigation/shell_destinations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   Widget buildSubject({
+    List<LiftNavDestination> destinations = ShellDestinations.training,
     int selectedIndex = 0,
     ValueChanged<int>? onTap,
     Animation<double>? visibility,
@@ -22,6 +25,7 @@ void main() {
       home: Scaffold(
         body: const SizedBox.expand(),
         bottomNavigationBar: LiftBottomNav(
+          destinations: destinations,
           selectedIndex: selectedIndex,
           onTap: onTap ?? (int _) {},
           visibility: visibility,
@@ -201,6 +205,49 @@ void main() {
       }
 
       expect(taps, <int>[0, 1, 2, 3, 4]);
+    });
+
+    testWidgets('the game interface gets its own four destinations', (
+      WidgetTester tester,
+    ) async {
+      final List<int> taps = <int>[];
+      await pumpAndCheck(
+        tester,
+        buildSubject(destinations: ShellDestinations.game, onTap: taps.add),
+      );
+
+      for (final String label in <String>[
+        'PLAY',
+        'LOADOUT',
+        'LEADERBOARDS',
+        'PLAYERS',
+      ]) {
+        await tester.tap(find.text(label));
+      }
+
+      expect(taps, <int>[0, 1, 2, 3]);
+      expect(find.text('HOME'), findsNothing);
+    });
+
+    // At 360dp each of the game's four tabs is 90dp wide, and LEADERBOARDS
+    // lost its last letter.
+    testWidgets('a long label shrinks to fit a narrow phone', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await pumpAndCheck(
+        tester,
+        buildSubject(destinations: ShellDestinations.game, selectedIndex: 2),
+      );
+
+      final RenderParagraph label = tester.renderObject<RenderParagraph>(
+        find.text('LEADERBOARDS'),
+      );
+      expect(label.didExceedMaxLines, isFalse);
+      expect(tester.getRect(find.text('LEADERBOARDS')).width, lessThan(90));
     });
   });
 }
