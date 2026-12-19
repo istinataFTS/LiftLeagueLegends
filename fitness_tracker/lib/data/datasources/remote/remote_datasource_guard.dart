@@ -33,6 +33,8 @@ class RemoteDatasourceGuard {
       throw AuthSyncException(e.message, cause: e);
     } on PostgrestException catch (e) {
       throw RemoteSyncException(e.message, cause: e);
+    } on StorageException catch (e) {
+      throw RemoteSyncException(e.message, cause: e);
     } on SocketException catch (e) {
       throw NetworkSyncException(e.message, cause: e);
     } on TimeoutException catch (e) {

@@ -7,7 +7,7 @@ import 'package:fitness_tracker/core/errors/sync_exceptions.dart';
 import 'package:fitness_tracker/data/datasources/remote/remote_datasource_guard.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show AuthException, PostgrestException;
+    show AuthException, PostgrestException, StorageException;
 
 void main() {
   group('RemoteDatasourceGuard', () {
@@ -99,6 +99,21 @@ void main() {
           () async => throw const PostgrestException(message: 'boom'),
         ),
         throwsA(isA<RemoteSyncException>()),
+      );
+    });
+
+    test('maps StorageException to RemoteSyncException', () async {
+      await expectLater(
+        RemoteDatasourceGuard.run<void>(
+          () async => throw const StorageException('denied', statusCode: '403'),
+        ),
+        throwsA(
+          isA<RemoteSyncException>().having(
+            (RemoteSyncException e) => e.message,
+            'message',
+            'denied',
+          ),
+        ),
       );
     });
 
