@@ -256,3 +256,134 @@ create policy "user_profiles: owner delete"
   on public.user_profiles for delete
   to authenticated
   using (id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- player_body_weights (game: matchmaking and the Career card)
+-- Owner-only. Other players read a weight only through player_body_weight().
+-- ---------------------------------------------------------------------------
+create table if not exists public.player_body_weights (
+  user_id    uuid             primary key references auth.users(id) on delete cascade,
+  weight_kg  double precision not null check (weight_kg between 30 and 300),
+  weighed_at timestamptz      not null,
+  is_visible boolean          not null default true,
+  updated_at timestamptz      not null default now()
+);
+
+drop trigger if exists trg_player_body_weights_updated_at
+  on public.player_body_weights;
+create trigger trg_player_body_weights_updated_at
+  before update on public.player_body_weights
+  for each row execute function public.set_updated_at();
+
+alter table public.player_body_weights enable row level security;
+
+drop policy if exists "player_body_weights: owner select"
+  on public.player_body_weights;
+create policy "player_body_weights: owner select"
+  on public.player_body_weights for select
+  to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists "player_body_weights: owner insert"
+  on public.player_body_weights;
+create policy "player_body_weights: owner insert"
+  on public.player_body_weights for insert
+  to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists "player_body_weights: owner update"
+  on public.player_body_weights;
+create policy "player_body_weights: owner update"
+  on public.player_body_weights for update
+  to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- player_body_weight(target): another player's weight, only when they show
+-- it and their profile is public. Your own is always returned.
+-- ---------------------------------------------------------------------------
+create or replace function public.player_body_weight(target uuid)
+returns double precision
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select w.weight_kg
+  from public.player_body_weights w
+  join public.user_profiles p on p.id = w.user_id
+  where w.user_id = target
+    and (target = auth.uid() or (w.is_visible and p.is_public));
+$$;
+
+-- ---------------------------------------------------------------------------
+-- player_records(target): a player's best set per exercise name — heaviest,
+-- then most reps, then earliest. Only these rows leave the server; the raw
+-- sets stay owner-only. Nothing for a private profile (unless it is yours).
+-- ---------------------------------------------------------------------------
+create or replace function public.player_records(target uuid)
+returns table (
+  exercise_name text,
+  weight        double precision,
+  reps          integer,
+  performed_at  timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select distinct on (lower(btrim(e.name)))
+         btrim(e.name), s.weight, s.reps, s.performed_at
+  from public.workout_sets s
+  join public.exercises e on e.id = s.exercise_id
+  where s.user_id = target
+    and (
+      target = auth.uid()
+      or exists (
+        select 1 from public.user_profiles p
+        where p.id = target and p.is_public
+      )
+    )
+  order by lower(btrim(e.name)), s.weight desc, s.reps desc, s.performed_at asc;
+$$;
+
+revoke all on function public.player_body_weight(uuid) from public, anon;
+revoke all on function public.player_records(uuid) from public, anon;
+grant execute on function public.player_body_weight(uuid) to authenticated;
+grant execute on function public.player_records(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- avatars bucket: anyone can read; each user writes only <their id>/...
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do nothing;
+
+drop policy if exists "avatars: owner insert" on storage.objects;
+create policy "avatars: owner insert"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "avatars: owner update" on storage.objects;
+create policy "avatars: owner update"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "avatars: owner delete" on storage.objects;
+create policy "avatars: owner delete"
+  on storage.objects for delete
+  to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
