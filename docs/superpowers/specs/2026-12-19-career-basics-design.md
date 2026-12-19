@@ -169,8 +169,9 @@ must not be installed on the phone before it has run.
   - `PlayerCareerCubit`: another player's profile, visible weight and
     records, plus the signed-in user's PRs for the "You:" column.
 - **Presentation**: `CareerPage` (replaces `PlayersPage`), `AllRecordsPage`,
-  `PlayerCareerPage` (named route `AppRoutes.playerCareer`, argument: user
-  id), `BodyWeightGatePage`, the weight dialog and photo sheet. Strings in
+  `PlayerCareerPage` (pushed with `PlayerCareerPage.route(player)`; no named
+  route is needed since search and the page are both in the game feature),
+  `BodyWeightGatePage`, the weight dialog and photo sheet. Strings in
   `GameStrings`. `ProfileCubit` subscribes to `watchOwnProfile()`; the
   Profile header shows `avatarUrl`.
 - **DI**: `lib/injection/modules/register_game_module.dart`; cubits are
@@ -196,7 +197,7 @@ must not be installed on the phone before it has run.
 ## Testing
 
 - Unit: `CareerRecords` (name matching, 0.75 conversion and its tie rule,
-  missing lifts), `BodyWeight.isStale` at 59/60/61 days, `GetPersonalRecords`
+  missing lifts), `BodyWeight.isStaleAt` at 59/60/61 days, `GetPersonalRecords`
   (ties by reps), the catalog addition (runs once, respects deletion).
 - Repository/datasource tests for the weight cache (wrong user id → null,
   cleared on sign-out) and the search's `%`/`_` escaping.

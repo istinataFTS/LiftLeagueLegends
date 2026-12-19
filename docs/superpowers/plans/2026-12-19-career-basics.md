@@ -303,7 +303,7 @@ Offline wording: `ProfileCubit.offlineEditMessage` for saves; `GameStrings.searc
 
 **Files:**
 - Create: `lib/features/game/presentation/pages/player_career_page.dart`, `pages/all_records_page.dart`
-- Modify: `lib/app/routes/app_routes.dart` (`playerCareer = '/game/player'`, `allRecords = '/game/records'`), `lib/app/routes/app_router.dart`
+- (Done instead: `PlayerCareerPage.route` / `AllRecordsPage.route`, pushed inside the game feature; no named routes needed.)
 - Tests: `test/features/game/presentation/player_career_page_test.dart`, `all_records_page_test.dart`, router test if one covers routes
 
 - [ ] **Step 1:** Tests: player page shows their username, `Hidden` when weight is null, their chest card with `You: 95 kg × 6` beside it, the offline error with Retry calling `load` again; all-records page lists every record sorted, and in comparison mode shows the "You" column; tapping a search result pushes `AppRoutes.playerCareer` with the user id.
