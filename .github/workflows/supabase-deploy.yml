@@ -1,32 +1,108 @@
 name: Supabase Deploy
 
+# Applies fitness_tracker/supabase/migrations to the live Supabase project.
+# Run it with "dry run" ticked first: it only lists what would be applied.
+# A real push runs from main only.
+
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: 'What to deploy'
-        type: choice
-        options: [migrations]
-        default: migrations
+      dry_run:
+        description: 'Dry run: only list the migrations that would be applied'
+        type: boolean
+        default: true
+      revert_versions:
+        description: 'Optional: migration versions to drop from the remote history before pushing (space-separated, e.g. the deleted voice migrations)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: fitness_tracker
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      REVERT_VERSIONS: ${{ inputs.revert_versions }}
+      REF_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
+      # Pinned on purpose. CLI v3 changed bare `db push` to target the local
+      # database and made its confirmation default to No, so an unpinned
+      # "latest" can change what this workflow does without any edit here.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
+
+      - name: Check inputs and secrets
+        run: |
+          failed=0
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set."
+              failed=1
+            fi
+          done
+          # Optional: without it the CLI signs in with a temporary login role
+          # made through the access token.
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::notice::SUPABASE_DB_PASSWORD is not set; using a temporary login role."
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$REF_NAME" != "main" ]; then
+            echo "::error::A real push runs from main only (this run is on $REF_NAME). Tick dry run, or run it from main."
+            failed=1
+          fi
+          if [ -n "$REVERT_VERSIONS" ] && ! [[ "$REVERT_VERSIONS" =~ ^[0-9]{14}( [0-9]{14})*$ ]]; then
+            echo "::error::revert_versions must be 14-digit migration versions separated by single spaces."
+            failed=1
+          fi
+          exit $failed
 
       - name: Link project
-        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_PROJECT_REF:  ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: supabase link "$SUPABASE_PROJECT_REF"
+
+      - name: Show migration history (local vs remote)
+        run: supabase migration list --remote
+
+      - name: Drop versions from the remote history
+        if: ${{ inputs.revert_versions != '' && !inputs.dry_run }}
+        # Only edits supabase_migrations.schema_migrations; no schema change.
+        run: |
+          # shellcheck disable=SC2086 # word-splitting the version list is intended
+          supabase migration repair $REVERT_VERSIONS --status reverted --remote --yes
+
+      # A dry run can't edit the remote history, so it stands in empty files
+      # for the versions a real push would drop: the preview then lists
+      # exactly what that push would apply. A version missing from the
+      # remote history shows up as a pending *_reverted_stub.sql.
+      - name: Stand in for versions to drop (dry run only)
+        if: ${{ inputs.revert_versions != '' && inputs.dry_run }}
+        run: |
+          for version in $REVERT_VERSIONS; do
+            echo "-- dry-run stand-in: the real push drops $version from the remote history" \
+              > "supabase/migrations/${version}_reverted_stub.sql"
+          done
+          echo "::notice::Previewing as if $REVERT_VERSIONS were dropped from the remote history."
+
+      - name: Preview migrations
+        if: ${{ inputs.dry_run }}
+        run: supabase db push --remote --dry-run
 
       - name: Push migrations
-        run: supabase db push
+        if: ${{ !inputs.dry_run }}
+        run: |
+          supabase db push --remote --yes
+          supabase migration list --remote
