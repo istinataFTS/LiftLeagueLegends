@@ -94,9 +94,17 @@ class BodyWeightRepositoryImpl implements BodyWeightRepository {
     return RepositoryGuard.run(() => remoteDataSource.fetchVisibleKg(userId));
   }
 
-  /// A failed write is logged and ignored: the server call itself succeeded.
+  /// Writes the phone copy while [userId] is still the signed-in user: an
+  /// answer that arrives after sign-out (which deletes the copy) must not
+  /// put it back. A failed write is logged and ignored: the server call
+  /// itself succeeded.
   Future<void> _keepOnPhone(String userId, BodyWeight weight) async {
     try {
+      final String? signedInUserId = await localDataSource.readString(
+        AppMetadataKeys.currentAuthenticatedUserId,
+      );
+      if (signedInUserId != userId) return;
+
       await localDataSource.writeJsonObject(
         AppMetadataKeys.cachedBodyWeight,
         SupabaseBodyWeightDto.fromEntity(userId, weight).toMap(),

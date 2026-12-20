@@ -19,6 +19,13 @@ class NoopUserProfileRemoteDataSource implements UserProfileRemoteDataSource {
   }
 
   @override
+  Future<UserProfile> updateAvatarUrl(String userId, String? avatarUrl) {
+    throw UnsupportedError(
+      'NoopUserProfileRemoteDataSource does not support updateAvatarUrl.',
+    );
+  }
+
+  @override
   Future<List<UserProfileSummary>> searchByUsername(
     String query, {
     int limit = 20,

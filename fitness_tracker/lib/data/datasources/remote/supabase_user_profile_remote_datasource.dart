@@ -76,6 +76,30 @@ class SupabaseUserProfileRemoteDataSource
     });
   }
 
+  @override
+  Future<UserProfile> updateAvatarUrl(String userId, String? avatarUrl) {
+    return RemoteDatasourceGuard.run(() async {
+      if (!isConfigured) {
+        throw const RemoteSyncException(
+          'Supabase is not configured; cannot write to user_profiles',
+        );
+      }
+
+      final dynamic data = await clientProvider.client
+          .from(_tableName)
+          .update(<String, dynamic>{'avatar_url': avatarUrl})
+          .eq('id', userId)
+          .select()
+          .single();
+
+      return _withTrustedPhoto(
+        SupabaseUserProfileDto.fromMap(
+          Map<String, dynamic>.from(data as Map),
+        ).toEntity(),
+      );
+    });
+  }
+
   /// Postgres raises SQLSTATE 23505 (unique_violation) when the chosen
   /// username collides with the `user_profiles_username_key` constraint.
   bool _isUsernameUniqueViolation(PostgrestException e) {

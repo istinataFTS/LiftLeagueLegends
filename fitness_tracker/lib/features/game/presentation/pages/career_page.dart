@@ -87,7 +87,11 @@ class _SearchField extends StatefulWidget {
 }
 
 class _SearchFieldState extends State<_SearchField> {
-  final TextEditingController _controller = TextEditingController();
+  // The search outlives this page: the weight gate can take the Game pages
+  // down and bring them back mid-search, so the field starts from it.
+  late final TextEditingController _controller = TextEditingController(
+    text: context.read<PlayerSearchCubit>().state.query,
+  );
 
   @override
   void dispose() {

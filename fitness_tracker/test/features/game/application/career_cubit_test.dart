@@ -16,6 +16,7 @@ import 'package:fitness_tracker/domain/services/photo_picker.dart';
 import 'package:fitness_tracker/domain/usecases/workout_sets/get_personal_records.dart';
 import 'package:fitness_tracker/features/game/application/career_cubit.dart';
 import 'package:fitness_tracker/features/game/application/game_messages.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -104,6 +105,26 @@ void main() {
   );
 
   blocTest<CareerCubit, CareerState>(
+    'a load overtaken by a save keeps the saved profile',
+    setUp: () {
+      when(
+        () => profiles.getCachedProfile('user-1'),
+      ).thenAnswer((_) async => const Right(null));
+      when(() => profiles.getProfile('user-1')).thenAnswer((_) async {
+        // The save lands while the server read is on its way.
+        ownProfile.add(profile.copyWith(avatarUrl: url));
+        await pumpEventQueue();
+        return Right(profile);
+      });
+    },
+    build: build,
+    act: (CareerCubit cubit) => cubit.load(),
+    verify: (CareerCubit cubit) {
+      expect(cubit.state.profile?.avatarUrl, url);
+    },
+  );
+
+  blocTest<CareerCubit, CareerState>(
     'follows the profile saved from Training',
     build: build,
     act: (CareerCubit cubit) async {
@@ -121,9 +142,10 @@ void main() {
         when(
           () => avatars.upload('user-1', bytes),
         ).thenAnswer((_) async => const Right(url));
-        when(() => profiles.upsertProfile(any())).thenAnswer(
-          (Invocation i) async =>
-              Right(i.positionalArguments.first as UserProfile),
+        // Renamed on another phone meanwhile: the server's row comes back.
+        when(() => profiles.updateAvatarUrl('user-1', url)).thenAnswer(
+          (_) async =>
+              Right(profile.copyWith(username: 'marin_new', avatarUrl: url)),
         );
       },
       build: build,
@@ -131,12 +153,52 @@ void main() {
       act: (CareerCubit cubit) => cubit.changePhoto(PhotoSource.gallery),
       verify: (CareerCubit cubit) {
         expect(cubit.state.profile?.avatarUrl, url);
+        expect(cubit.state.profile?.username, 'marin_new');
         expect(cubit.state.isUpdatingPhoto, isFalse);
-        final UserProfile saved =
-            verify(() => profiles.upsertProfile(captureAny())).captured.single
-                as UserProfile;
-        expect(saved.avatarUrl, url);
-        expect(saved.username, 'marin');
+        verifyNever(() => profiles.upsertProfile(any()));
+      },
+    );
+
+    blocTest<CareerCubit, CareerState>(
+      'a picker that fails says so',
+      setUp: () {
+        when(
+          () => picker.takePhoto(),
+        ).thenThrow(PlatformException(code: 'no_available_camera'));
+      },
+      build: build,
+      seed: () => CareerState(profile: profile),
+      act: (CareerCubit cubit) => cubit.changePhoto(PhotoSource.camera),
+      expect: () => <CareerState>[
+        CareerState(
+          profile: profile,
+          errorMessage: GameMessages.photoPickerFailed,
+        ),
+      ],
+      verify: (_) => verifyZeroInteractions(avatars),
+    );
+
+    blocTest<CareerCubit, CareerState>(
+      'a first photo whose link could not be saved is taken down again',
+      setUp: () {
+        when(() => picker.pickFromGallery()).thenAnswer((_) async => bytes);
+        when(
+          () => avatars.upload('user-1', bytes),
+        ).thenAnswer((_) async => const Right(url));
+        when(
+          () => profiles.updateAvatarUrl('user-1', url),
+        ).thenAnswer((_) async => const Left(NetworkSyncFailure('no route')));
+        when(
+          () => avatars.remove('user-1'),
+        ).thenAnswer((_) async => const Right(null));
+      },
+      build: build,
+      seed: () => CareerState(profile: profile),
+      act: (CareerCubit cubit) => cubit.changePhoto(PhotoSource.gallery),
+      verify: (CareerCubit cubit) {
+        expect(cubit.state.errorMessage, GameMessages.offlineEdit);
+        expect(cubit.state.profile?.avatarUrl, isNull);
+        verify(() => avatars.remove('user-1')).called(1);
       },
     );
 
@@ -167,7 +229,7 @@ void main() {
         CareerState(profile: profile, isUpdatingPhoto: true),
         CareerState(profile: profile, errorMessage: GameMessages.offlineEdit),
       ],
-      verify: (_) => verifyNever(() => profiles.upsertProfile(any())),
+      verify: (_) => verifyNever(() => profiles.updateAvatarUrl(any(), any())),
     );
   });
 
@@ -177,10 +239,9 @@ void main() {
       when(
         () => avatars.remove('user-1'),
       ).thenAnswer((_) async => const Right(null));
-      when(() => profiles.upsertProfile(any())).thenAnswer(
-        (Invocation i) async =>
-            Right(i.positionalArguments.first as UserProfile),
-      );
+      when(
+        () => profiles.updateAvatarUrl('user-1', null),
+      ).thenAnswer((_) async => Right(profile));
     },
     build: build,
     seed: () => CareerState(profile: profile.copyWith(avatarUrl: url)),
@@ -188,6 +249,7 @@ void main() {
     verify: (CareerCubit cubit) {
       expect(cubit.state.profile?.avatarUrl, isNull);
       verify(() => avatars.remove('user-1')).called(1);
+      verify(() => profiles.updateAvatarUrl('user-1', null)).called(1);
     },
   );
 }

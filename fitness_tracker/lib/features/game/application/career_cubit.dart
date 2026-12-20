@@ -78,9 +78,15 @@ class CareerCubit extends Cubit<CareerState> {
       UserProfile profile,
     ) {
       if (isClosed) return;
+      _profileSaves++;
       emit(state.copyWith(profile: profile));
     });
   }
+
+  /// Own-profile saves seen so far. A [load] that was on its way while one
+  /// arrived may carry the profile from before it, so its result is
+  /// dropped.
+  int _profileSaves = 0;
 
   final AppSessionRepository _sessionRepository;
   final UserProfileRepository _userProfileRepository;
@@ -99,19 +105,22 @@ class CareerCubit extends Cubit<CareerState> {
   Future<void> load() async {
     unawaited(reloadRecords());
 
+    final int savesBefore = _profileSaves;
+    bool overtaken() => isClosed || _profileSaves != savesBefore;
+
     final String? userId = await _userId();
-    if (isClosed || userId == null) return;
+    if (overtaken() || userId == null) return;
 
     final UserProfile? cached = (await _userProfileRepository.getCachedProfile(
       userId,
     )).fold((_) => null, (UserProfile? profile) => profile);
-    if (isClosed) return;
+    if (overtaken()) return;
     if (cached != null) emit(state.copyWith(profile: cached));
 
     final UserProfile? remote = (await _userProfileRepository.getProfile(
       userId,
     )).fold((_) => null, (UserProfile? profile) => profile);
-    if (isClosed || remote == null) return;
+    if (overtaken() || remote == null) return;
     emit(state.copyWith(profile: remote));
   }
 
@@ -147,21 +156,37 @@ class CareerCubit extends Cubit<CareerState> {
       return;
     }
 
-    final Uint8List? bytes = switch (source) {
-      PhotoSource.gallery => await _photoPicker.pickFromGallery(),
-      PhotoSource.camera => await _photoPicker.takePhoto(),
-    };
+    final Uint8List? bytes;
+    try {
+      bytes = switch (source) {
+        PhotoSource.gallery => await _photoPicker.pickFromGallery(),
+        PhotoSource.camera => await _photoPicker.takePhoto(),
+      };
+    } on Exception catch (error) {
+      // A camera that won't open, a file that can't be read.
+      AppLogger.warning('Could not pick a photo: $error', category: 'game');
+      if (!isClosed) {
+        emit(state.copyWith(errorMessage: GameMessages.photoPickerFailed));
+      }
+      return;
+    }
     if (isClosed || bytes == null) return;
 
     emit(state.copyWith(isUpdatingPhoto: true, clearErrorMessage: true));
     final uploaded = await _avatarRepository.upload(profile.id, bytes);
     if (isClosed) return;
-    await uploaded.fold(
-      (Failure failure) async => _photoFailed(failure),
-      (String url) => _saveProfile(
-        profile.copyWith(avatarUrl: url, updatedAt: DateTime.now()),
-      ),
-    );
+    final String? url = uploaded.fold((Failure failure) {
+      _photoFailed(failure);
+      return null;
+    }, (String url) => url);
+    if (url == null) return;
+
+    final bool linked = await _saveAvatarUrl(profile.id, url);
+    if (!linked && profile.avatarUrl == null) {
+      // A first photo nobody can see or remove from the app: the profile
+      // has no link to it. Take it down again; the error already shows.
+      await _avatarRepository.remove(profile.id);
+    }
   }
 
   /// Deletes the stored photo and clears it from the profile.
@@ -172,12 +197,11 @@ class CareerCubit extends Cubit<CareerState> {
     emit(state.copyWith(isUpdatingPhoto: true, clearErrorMessage: true));
     final removed = await _avatarRepository.remove(profile.id);
     if (isClosed) return;
-    await removed.fold(
-      (Failure failure) async => _photoFailed(failure),
-      (_) => _saveProfile(
-        profile.copyWith(clearAvatarUrl: true, updatedAt: DateTime.now()),
-      ),
-    );
+    if (removed.isLeft()) {
+      removed.fold(_photoFailed, (_) {});
+      return;
+    }
+    await _saveAvatarUrl(profile.id, null);
   }
 
   void clearError() {
@@ -185,13 +209,20 @@ class CareerCubit extends Cubit<CareerState> {
     emit(state.copyWith(clearErrorMessage: true));
   }
 
-  Future<void> _saveProfile(UserProfile updated) async {
-    final saved = await _userProfileRepository.upsertProfile(updated);
-    if (isClosed) return;
-    saved.fold(
-      _photoFailed,
-      (UserProfile profile) =>
-          emit(state.copyWith(profile: profile, isUpdatingPhoto: false)),
+  /// Saves only the photo link, so a rename made meanwhile isn't undone.
+  /// Returns whether it was saved.
+  Future<bool> _saveAvatarUrl(String userId, String? url) async {
+    final saved = await _userProfileRepository.updateAvatarUrl(userId, url);
+    if (isClosed) return saved.isRight();
+    return saved.fold(
+      (Failure failure) {
+        _photoFailed(failure);
+        return false;
+      },
+      (UserProfile profile) {
+        emit(state.copyWith(profile: profile, isUpdatingPhoto: false));
+        return true;
+      },
     );
   }
 

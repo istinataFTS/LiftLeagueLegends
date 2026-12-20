@@ -59,7 +59,11 @@ class PlayerCareerPage extends StatelessWidget {
                 children: <Widget>[
                   CareerPlayerCard(
                     username: state.profile?.username ?? player.username,
-                    photoUrl: state.profile?.avatarUrl ?? player.avatarUrl,
+                    // The fetched profile is newer than the search result:
+                    // a photo removed since must stay removed.
+                    photoUrl: state.profile == null
+                        ? player.avatarUrl
+                        : state.profile!.avatarUrl,
                     weightText: weightKg == null
                         ? GameStrings.weightHidden
                         : CareerFormat.weight(weightKg, unit),

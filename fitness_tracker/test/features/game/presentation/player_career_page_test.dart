@@ -17,6 +17,7 @@ import 'package:fitness_tracker/features/game/presentation/pages/player_career_p
 import 'package:fitness_tracker/features/settings/application/app_settings_cubit.dart';
 import 'package:fitness_tracker/features/settings/presentation/settings_scope.dart';
 import 'package:fitness_tracker/injection/injection_container.dart' as di;
+import 'package:fitness_tracker/presentation/shared/widgets/player_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +124,31 @@ void main() {
     expect(find.text('160 kg × 3'), findsOneWidget);
     // The user has no squat or deadlift.
     expect(find.text('YOU · No sets yet'), findsNWidgets(2));
+  });
+
+  testWidgets('a photo removed since the search stays removed', (
+    WidgetTester tester,
+  ) async {
+    const UserProfileSummary bobWithOldPhoto = UserProfileSummary(
+      id: 'user-2',
+      username: 'bob',
+      avatarUrl: 'https://x/storage/v1/object/public/avatars/user-2/a.jpg',
+    );
+    await pumpTall(
+      tester,
+      wrap(
+        BlocProvider<PlayerCareerCubit>.value(
+          value: playerCareer,
+          child: const PlayerCareerPage(player: bobWithOldPhoto),
+        ),
+      ),
+    );
+
+    // The fetched profile (no photo) wins over the search result's link.
+    expect(
+      tester.widget<PlayerAvatar>(find.byType(PlayerAvatar)).photoUrl,
+      isNull,
+    );
   });
 
   testWidgets('says the weight is hidden when they hide it', (

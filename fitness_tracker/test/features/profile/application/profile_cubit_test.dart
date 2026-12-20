@@ -587,6 +587,29 @@ void main() {
 
       expect(sut.state.userProfile, testProfile);
     });
+
+    test('a load on its way when the save lands keeps the saved one', () async {
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession));
+      final Completer<Either<Failure, UserProfile?>> slowRead =
+          Completer<Either<Failure, UserProfile?>>();
+      when(
+        () => mockProfileRepo.getProfile('user-1'),
+      ).thenAnswer((_) => slowRead.future);
+      final UserProfile withPhoto = testProfile.copyWith(
+        avatarUrl: 'https://example.com/a.jpg?v=2',
+      );
+
+      final Future<void> loading = sut.loadProfile();
+      await pumpEventQueue();
+      ownProfileController.add(withPhoto);
+      await pumpEventQueue();
+      slowRead.complete(Right(testProfile));
+      await loading;
+
+      expect(sut.state.userProfile, withPhoto);
+    });
   });
 
   group('session changes', () {

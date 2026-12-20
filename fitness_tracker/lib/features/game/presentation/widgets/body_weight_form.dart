@@ -75,6 +75,24 @@ class _BodyWeightFormState extends State<BodyWeightForm> {
   String? _error;
 
   @override
+  void didUpdateWidget(BodyWeightForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The gate stays mounted while the user changes kg/lb on the Training
+    // side; a number typed in the old unit must not be saved in the new one.
+    if (oldWidget.unit == widget.unit) return;
+    final double? value = double.tryParse(
+      _controller.text.trim().replaceAll(',', '.'),
+    );
+    _controller.text = value == null
+        ? ''
+        : CareerFormat.weightNumber(
+            WeightUnitUtils.toStoredKilograms(value, oldWidget.unit),
+            widget.unit,
+          );
+    _error = null;
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();

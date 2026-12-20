@@ -187,6 +187,32 @@ void main() {
     expect(find.text('140 kg × 3'), findsNothing);
   });
 
+  testWidgets('a search still running when the page is rebuilt keeps its '
+      'text', (WidgetTester tester) async {
+    // The weight gate can take the Game pages down and bring them back
+    // while the search (which lives above them) still holds a query.
+    stub<PlayerSearchState>(
+      search,
+      const PlayerSearchState(
+        query: 'ma',
+        status: PlayerSearchStatus.results,
+        results: <UserProfileSummary>[
+          UserProfileSummary(id: 'user-2', username: 'mario'),
+        ],
+      ),
+    );
+    await pumpCareer(tester);
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(CareerKeys.searchField))
+          .controller
+          ?.text,
+      'ma',
+    );
+    expect(find.byIcon(Icons.close), findsOneWidget);
+  });
+
   testWidgets('tapping the photo offers gallery and camera', (
     WidgetTester tester,
   ) async {
@@ -261,6 +287,51 @@ void main() {
       expect(BodyWeightForm.parseKg('700', WeightUnit.pounds), isNull);
       expect(BodyWeightForm.parseKg('abc', WeightUnit.kilograms), isNull);
     });
+  });
+
+  testWidgets('a weight typed before switching kg/lb is converted, not '
+      'reread', (WidgetTester tester) async {
+    stub<BodyWeightState>(
+      weight,
+      const BodyWeightState(status: BodyWeightStatus.needed),
+    );
+    final StreamController<AppSettingsState> units =
+        StreamController<AppSettingsState>();
+    addTearDown(units.close);
+    AppSettingsState inUnit(WeightUnit unit) =>
+        AppSettingsState.initial().copyWith(
+          hasLoaded: true,
+          settings: AppSettingsState.initial().settings.copyWith(
+            weightUnit: unit,
+          ),
+        );
+    when(() => settings.state).thenReturn(inUnit(WeightUnit.kilograms));
+    whenListen<AppSettingsState>(
+      settings,
+      units.stream,
+      initialState: inUnit(WeightUnit.kilograms),
+    );
+    await tester.pumpWidget(buildSubject(page: const BodyWeightGatePage()));
+    await tester.pump();
+    await tester.enterText(find.byKey(BodyWeightFormKeys.field), '80');
+
+    // Changed in Training's settings while the gate stayed open.
+    when(() => settings.state).thenReturn(inUnit(WeightUnit.pounds));
+    units.add(inUnit(WeightUnit.pounds));
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(BodyWeightFormKeys.field))
+          .controller
+          ?.text,
+      '176.4',
+    );
+    await tester.tap(find.byKey(BodyWeightFormKeys.save));
+    await tester.pump();
+    final double saved =
+        verify(() => weight.save(captureAny())).captured.single as double;
+    expect(saved, closeTo(80, 0.05));
   });
 
   testWidgets('the gate refuses an out-of-range weight in the user unit', (

@@ -11,6 +11,8 @@ class GameMessages {
   static const String searchOffline = "Can't search while offline.";
   static const String playerOffline = "Can't load this player while offline.";
   static const String playerNotFound = 'This player no longer exists.';
+  static const String photoPickerFailed =
+      "Couldn't open the photo. Try again or pick another one.";
   static const String profileNotLoaded =
       'Your profile is still loading. Try again in a moment.';
 

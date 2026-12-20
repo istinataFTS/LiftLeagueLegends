@@ -14,6 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 class _InMemoryInitFlags implements CatalogInitFlagRepository {
   final Map<String, bool> _flags = {};
 
+  /// When set, marking this catalog type fails like a broken disk.
+  String? failToMark;
+
   static String _key(String owner, String type) =>
       'catalog_init_${type}_$owner';
 
@@ -24,6 +27,7 @@ class _InMemoryInitFlags implements CatalogInitFlagRepository {
 
   @override
   Future<void> markInitialized(String ownerUserId, String catalogType) async {
+    if (catalogType == failToMark) throw StateError('disk full');
     _flags[_key(ownerUserId, catalogType)] = true;
   }
 }
@@ -268,6 +272,79 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'a new account whose seed missed it gets it on the next run',
+      () async {
+        final repo = _InMemoryExerciseRepository()
+          ..currentOwner = 'user-1'
+          ..failToAdd = 'Incline Dumbbell Press';
+        final flags = _InMemoryInitFlags();
+        final seed = SeedExercises(repo, catalogInitFlags: flags);
+
+        await seed(ownerUserId: 'user-1');
+        expect(await flags.isInitialized('user-1', 'exercises'), isTrue);
+        expect(
+          await flags.isInitialized(
+            'user-1',
+            SeedExercises.catalogAdditionsFlag,
+          ),
+          isFalse,
+        );
+
+        repo.failToAdd = null;
+        final retried = await seed(ownerUserId: 'user-1');
+
+        expect(retried, const Right<Failure, int>(1));
+        expect(repo.store.keys, contains(inclineDumbbellId('user-1')));
+      },
+    );
+
+    test(
+      'a self-heal that missed it offers it again on the next run',
+      () async {
+        final repo = _InMemoryExerciseRepository()
+          ..currentOwner = 'user-1'
+          ..failToAdd = 'Incline Dumbbell Press';
+        final bench = DefaultExercisesData.getDefaultExercises()
+            .firstWhere((d) => d.name == 'Bench Press')
+            .toEntity('legacy-id', DateTime(2026), ownerUserId: 'user-1');
+        await repo.addExercise(bench);
+        final flags = _InMemoryInitFlags();
+        final seed = SeedExercises(repo, catalogInitFlags: flags);
+
+        await seed(ownerUserId: 'user-1');
+        expect(await flags.isInitialized('user-1', 'exercises'), isTrue);
+        expect(
+          await flags.isInitialized(
+            'user-1',
+            SeedExercises.catalogAdditionsFlag,
+          ),
+          isFalse,
+        );
+
+        repo.failToAdd = null;
+        final retried = await seed(ownerUserId: 'user-1');
+
+        expect(retried, const Right<Failure, int>(1));
+        expect(repo.store.keys, contains(inclineDumbbellId('user-1')));
+      },
+    );
+
+    test(
+      'a failure recording it comes back as a failure, not a throw',
+      () async {
+        final repo = _InMemoryExerciseRepository()..currentOwner = 'user-1';
+        final flags = _InMemoryInitFlags();
+        await flags.markInitialized('user-1', 'exercises');
+        flags.failToMark = SeedExercises.catalogAdditionsFlag;
+        final seed = SeedExercises(repo, catalogInitFlags: flags);
+
+        final result = await seed(ownerUserId: 'user-1');
+
+        expect(result.isLeft(), isTrue);
+      },
+    );
 
     test('skips it when the user already has one by that name', () async {
       final repo = _InMemoryExerciseRepository()..currentOwner = 'user-1';

@@ -37,6 +37,9 @@ void main() {
     local = _MockLocal();
     when(() => local.writeJsonObject(any(), any())).thenAnswer((_) async {});
     when(
+      () => local.readString(AppMetadataKeys.currentAuthenticatedUserId),
+    ).thenAnswer((_) async => 'user-1');
+    when(
       () => local.readJsonObject(AppMetadataKeys.cachedBodyWeight),
     ).thenAnswer((_) async => null);
     sut = BodyWeightRepositoryImpl(
@@ -92,6 +95,16 @@ void main() {
       );
       verifyNever(() => local.writeJsonObject(any(), any()));
     });
+  });
+
+  test('an answer that arrives after sign-out leaves no phone copy', () async {
+    when(
+      () => local.readString(AppMetadataKeys.currentAuthenticatedUserId),
+    ).thenAnswer((_) async => null);
+    when(() => remote.fetchOwn('user-1')).thenAnswer((_) async => weight);
+
+    expect(await sut.fetch('user-1'), Right<Failure, BodyWeight?>(weight));
+    verifyNever(() => local.writeJsonObject(any(), any()));
   });
 
   group('save', () {

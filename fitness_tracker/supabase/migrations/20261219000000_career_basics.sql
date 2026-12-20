@@ -22,6 +22,29 @@ create trigger trg_player_body_weights_updated_at
   before update on public.player_body_weights
   for each row execute function public.set_updated_at();
 
+-- A save held up on the network can reach the server after a newer one
+-- (the app gives up waiting after 10 s, the request may still arrive). The
+-- older weighing never replaces the newer; visibility changes still apply.
+create or replace function public.keep_latest_body_weight()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.weighed_at < old.weighed_at then
+    new.weight_kg  := old.weight_kg;
+    new.weighed_at := old.weighed_at;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_player_body_weights_keep_latest
+  on public.player_body_weights;
+create trigger trg_player_body_weights_keep_latest
+  before update on public.player_body_weights
+  for each row execute function public.keep_latest_body_weight();
+
 alter table public.player_body_weights enable row level security;
 
 drop policy if exists "player_body_weights: owner select"
@@ -84,7 +107,10 @@ as $$
   select distinct on (lower(btrim(e.name)))
          btrim(e.name), s.weight, s.reps, s.performed_at
   from public.workout_sets s
-  join public.exercises e on e.id = s.exercise_id
+  -- The set's owner must own the exercise too: a set can point at any
+  -- exercise id (the foreign key checks only that it exists), and this
+  -- function reads past the exercises' owner-only policy.
+  join public.exercises e on e.id = s.exercise_id and e.user_id = s.user_id
   where s.user_id = target
     and (
       target = auth.uid()

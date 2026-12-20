@@ -52,7 +52,8 @@ class SeedExercises {
         );
         if (initialized) {
           _log('Catalog already initialized for $ownerUserId — skipping');
-          return _applyCatalogAdditions(ownerUserId: ownerUserId);
+          // Awaited so a failure inside lands in this method's catch.
+          return await _applyCatalogAdditions(ownerUserId: ownerUserId);
         }
       }
 
@@ -144,6 +145,7 @@ class SeedExercises {
 
     final now = DateTime.now();
     int seededCount = 0;
+    final Set<String> failedNames = <String>{};
 
     for (final exerciseData in missing) {
       try {
@@ -157,21 +159,26 @@ class SeedExercises {
         );
         final result = await repository.addExercise(exercise);
         result.fold(
-          (failure) => _logError(
-            'Self-heal: failed to seed "${exercise.name}": ${failure.message}',
-          ),
+          (failure) {
+            failedNames.add(exerciseData.name);
+            _logError(
+              'Self-heal: failed to seed "${exercise.name}": '
+              '${failure.message}',
+            );
+          },
           (_) {
             seededCount++;
             _logVerbose('Self-heal: ✓ seeded "${exercise.name}"');
           },
         );
       } catch (e) {
+        failedNames.add(exerciseData.name);
         _logError('Self-heal: exception seeding "${exerciseData.name}": $e');
       }
     }
 
     _log('Self-heal complete: inserted $seededCount missing exercises');
-    await _markSeeded(ownerUserId);
+    await _markSeeded(ownerUserId, failedNames: failedNames);
     return Right(seededCount);
   }
 
@@ -239,11 +246,26 @@ class SeedExercises {
     return Right(addedCount);
   }
 
-  /// Records that the account has its catalog, including the additions it
-  /// was just given with it.
-  Future<void> _markSeeded(String ownerUserId) async {
+  /// Records that the account has its catalog, and that it was given the
+  /// additions with it unless one of them failed to insert ([failedNames]);
+  /// then [_applyCatalogAdditions] offers it again on the next run.
+  Future<void> _markSeeded(
+    String ownerUserId, {
+    required Set<String> failedNames,
+  }) async {
     await catalogInitFlags?.markInitialized(ownerUserId, 'exercises');
-    await catalogInitFlags?.markInitialized(ownerUserId, catalogAdditionsFlag);
+    final Set<String> failed = failedNames
+        .map(DeterministicCatalogId.canonicalName)
+        .toSet();
+    final bool additionFailed = DefaultExercisesData.additions2026_12
+        .map(DeterministicCatalogId.canonicalName)
+        .any(failed.contains);
+    if (!additionFailed) {
+      await catalogInitFlags?.markInitialized(
+        ownerUserId,
+        catalogAdditionsFlag,
+      );
+    }
   }
 
   /// Seed all default exercises, owned by [ownerUserId].
@@ -257,6 +279,7 @@ class SeedExercises {
 
     int successCount = 0;
     int failureCount = 0;
+    final Set<String> failedNames = <String>{};
     final now = DateTime.now();
 
     // Seed exercises one by one
@@ -285,6 +308,7 @@ class SeedExercises {
         result.fold(
           (failure) {
             failureCount++;
+            failedNames.add(exerciseData.name);
             _logError('Failed to seed "${exercise.name}": ${failure.message}');
           },
           (_) {
@@ -294,6 +318,7 @@ class SeedExercises {
         );
       } catch (e) {
         failureCount++;
+        failedNames.add(exerciseData.name);
         _logError('Exception seeding "${exerciseData.name}": $e');
       }
     }
@@ -308,7 +333,7 @@ class SeedExercises {
 
     // Return success if at least some exercises were seeded
     if (successCount > 0) {
-      await _markSeeded(ownerUserId);
+      await _markSeeded(ownerUserId, failedNames: failedNames);
       return Right(successCount);
     } else {
       return const Left(DatabaseFailure('Failed to seed any exercises'));

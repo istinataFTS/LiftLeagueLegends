@@ -117,14 +117,19 @@ Also mirrored in `supabase/schema.sql`.
   (weight_kg between 30 and 300)`, `weighed_at timestamptz not null`,
   `is_visible boolean not null default true`, `updated_at` with the usual
   trigger. RLS: owner-only select/insert/update. Other players never read the
-  table directly.
+  table directly. A second trigger (`keep_latest_body_weight`) keeps the
+  newer weighing when an older save arrives late (the app stops waiting
+  after 10 s, but the request can still land); visibility changes still
+  apply.
 - **`public.player_body_weight(target uuid) returns double precision`**,
   `security definer`, `stable`: the weight when `target` is the caller or the
   row is visible and the target's profile is public; otherwise null.
 - **`public.player_records(target uuid)`** returns `(exercise_name text,
   weight double precision, reps integer, performed_at timestamptz)`,
   `security definer`, `stable`: one best set per exercise name (lower-cased,
-  trimmed) from the target's `workout_sets` joined to `exercises`, ordered
+  trimmed) from the target's `workout_sets` joined to the target's own
+  `exercises` (a set may point at any exercise id, and the function reads
+  past the exercises' owner-only policy), ordered
   `weight desc, reps desc, performed_at asc`. Returns nothing unless the
   target is the caller or their profile is public. Raw sets are never
   exposed.
@@ -202,7 +207,15 @@ must not be installed on the phone before it has run.
 - Every server call goes through the existing guards and returns a
   `Failure`; network failures show the offline wording, others the failure
   message, in the Game interface's own snackbar messenger.
-- Photo upload failure leaves the old photo; a picker cancel does nothing.
+- Photo upload failure leaves the old photo; a picker cancel does nothing; a
+  picker that fails (no camera, unreadable file) shows "Couldn't open the
+  photo." The photo link is saved on its own (only `avatar_url` is
+  updated), so a rename made meanwhile on Training or another phone is
+  kept. If a first photo uploads but its link can't be saved, the file is
+  removed again (otherwise nobody could see or remove it).
+- Profile reads that were on their way while a save landed are dropped,
+  in Career, Training's Profile and the phone copy, so they can't put the
+  old profile back.
 - `player_records` returning nothing for a private profile shows the same
   empty PR cards as a player with no sets.
 

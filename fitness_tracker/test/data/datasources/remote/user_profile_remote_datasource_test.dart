@@ -155,6 +155,27 @@ void main() {
       ]);
     });
 
+    test('a photo change sends only the link, for that one profile', () async {
+      server.respond = (_) => <String, dynamic>{
+        'id': 'u1',
+        'username': 'renamed_elsewhere',
+        'avatar_url': photoOf('u1'),
+        'is_public': true,
+        'created_at': '2026-12-01T00:00:00Z',
+        'updated_at': '2026-12-20T00:00:00Z',
+      };
+
+      final UserProfile saved = await sut.updateAvatarUrl('u1', photoOf('u1'));
+
+      final FakeSupabaseRequest request = server.requests.single;
+      expect(request.method, 'PATCH');
+      expect(request.uri.path, '/rest/v1/user_profiles');
+      expect(request.uri.queryParameters['id'], 'eq.u1');
+      expect(request.json, <String, dynamic>{'avatar_url': photoOf('u1')});
+      expect(saved.username, 'renamed_elsewhere');
+      expect(saved.avatarUrl, photoOf('u1'));
+    });
+
     test('a profile keeps only a photo stored in its own slot', () async {
       server.respond = (_) => <String, dynamic>{
         'id': 'u2',
