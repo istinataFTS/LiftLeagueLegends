@@ -6,6 +6,7 @@ import '../../../domain/entities/user_profile_summary.dart';
 import '../../dtos/supabase/supabase_user_profile_dto.dart';
 import '../../dtos/supabase/supabase_user_profile_summary_dto.dart';
 import 'remote_datasource_guard.dart';
+import 'supabase_avatar_remote_datasource.dart';
 import 'supabase_client_provider.dart';
 import 'user_profile_remote_datasource.dart';
 
@@ -33,9 +34,11 @@ class SupabaseUserProfileRemoteDataSource
 
       if (data == null) return null;
 
-      return SupabaseUserProfileDto.fromMap(
-        Map<String, dynamic>.from(data as Map),
-      ).toEntity();
+      return _withTrustedPhoto(
+        SupabaseUserProfileDto.fromMap(
+          Map<String, dynamic>.from(data as Map),
+        ).toEntity(),
+      );
     });
   }
 
@@ -57,9 +60,11 @@ class SupabaseUserProfileRemoteDataSource
             .select()
             .single();
 
-        return SupabaseUserProfileDto.fromMap(
-          Map<String, dynamic>.from(data as Map),
-        ).toEntity();
+        return _withTrustedPhoto(
+          SupabaseUserProfileDto.fromMap(
+            Map<String, dynamic>.from(data as Map),
+          ).toEntity(),
+        );
       } on PostgrestException catch (e) {
         if (_isUsernameUniqueViolation(e)) {
           throw const RemoteSyncException(
@@ -68,6 +73,30 @@ class SupabaseUserProfileRemoteDataSource
         }
         rethrow;
       }
+    });
+  }
+
+  @override
+  Future<UserProfile> updateAvatarUrl(String userId, String? avatarUrl) {
+    return RemoteDatasourceGuard.run(() async {
+      if (!isConfigured) {
+        throw const RemoteSyncException(
+          'Supabase is not configured; cannot write to user_profiles',
+        );
+      }
+
+      final dynamic data = await clientProvider.client
+          .from(_tableName)
+          .update(<String, dynamic>{'avatar_url': avatarUrl})
+          .eq('id', userId)
+          .select()
+          .single();
+
+      return _withTrustedPhoto(
+        SupabaseUserProfileDto.fromMap(
+          Map<String, dynamic>.from(data as Map),
+        ).toEntity(),
+      );
     });
   }
 
@@ -96,16 +125,54 @@ class SupabaseUserProfileRemoteDataSource
       final dynamic data = await clientProvider.client
           .from(_tableName)
           .select('id, username, display_name, avatar_url')
-          .ilike('username', '%$trimmed%')
+          .ilike('username', '%${escapeLikePattern(trimmed)}%')
           .limit(limit);
 
       return (data as List<dynamic>)
           .map(
-            (dynamic row) => SupabaseUserProfileSummaryDto.fromMap(
-              Map<String, dynamic>.from(row as Map),
-            ).toEntity(),
+            (dynamic row) => _withTrustedSummaryPhoto(
+              SupabaseUserProfileSummaryDto.fromMap(
+                Map<String, dynamic>.from(row as Map),
+              ).toEntity(),
+            ),
           )
           .toList();
     });
   }
+
+  /// [profile] without its photo link unless the link is the player's own
+  /// file in the avatars bucket (see
+  /// [SupabaseAvatarRemoteDataSource.isOwnPhotoUrl]).
+  UserProfile _withTrustedPhoto(UserProfile profile) {
+    final String? url = profile.avatarUrl;
+    if (url == null || _isOwnPhoto(url, profile.id)) return profile;
+    return profile.copyWith(clearAvatarUrl: true);
+  }
+
+  UserProfileSummary _withTrustedSummaryPhoto(UserProfileSummary summary) {
+    final String? url = summary.avatarUrl;
+    if (url == null || _isOwnPhoto(url, summary.id)) return summary;
+    return UserProfileSummary(
+      id: summary.id,
+      username: summary.username,
+      displayName: summary.displayName,
+    );
+  }
+
+  bool _isOwnPhoto(String url, String userId) =>
+      SupabaseAvatarRemoteDataSource.isOwnPhotoUrl(
+        clientProvider.client,
+        url,
+        userId,
+      );
+}
+
+/// [text] with the pattern characters of SQL `LIKE` escaped, so it matches
+/// literally. Usernames may contain `_`, which `LIKE` reads as "any
+/// character".
+String escapeLikePattern(String text) {
+  return text.replaceAllMapped(
+    RegExp(r'[\\%_]'),
+    (Match match) => '\\${match[0]}',
+  );
 }

@@ -16,6 +16,7 @@ import '../../domain/usecases/workout_sets/add_workout_set.dart';
 import '../../domain/usecases/workout_sets/delete_workout_set.dart';
 import '../../domain/usecases/workout_sets/get_all_workout_sets.dart';
 import '../../domain/usecases/workout_sets/get_exercise_personal_record.dart';
+import '../../domain/usecases/workout_sets/get_personal_records.dart';
 import '../../domain/usecases/workout_sets/get_sets_by_date_range.dart';
 import '../../domain/usecases/workout_sets/get_weekly_sets.dart';
 import '../../domain/usecases/workout_sets/update_workout_set.dart';
@@ -46,6 +47,12 @@ void registerWorkoutModule(GetIt sl) {
     () => GetWeeklySets(sl(), sourcePreferenceResolver: sl(), clock: sl()),
   );
   sl.registerLazySingleton(() => GetExercisePersonalRecord(sl()));
+  sl.registerLazySingleton(
+    () => GetPersonalRecords(
+      workoutSetRepository: sl(),
+      exerciseRepository: sl(),
+    ),
+  );
   sl.registerLazySingleton(
     () => GetSetsByDateRange(
       workoutSetRepository: sl(),

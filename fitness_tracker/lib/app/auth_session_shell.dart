@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../features/game/application/body_weight_cubit.dart';
+import '../features/game/application/career_cubit.dart';
+import '../features/game/application/player_search_cubit.dart';
 import '../features/history/history.dart';
 import '../features/home/application/home_bloc.dart';
 import '../features/home/application/muscle_visual_bloc.dart';
@@ -71,6 +74,16 @@ class AuthSessionShell extends StatelessWidget {
               BlocProvider<MealBloc>(create: (_) => di.sl<MealBloc>()),
               BlocProvider<NutritionLogBloc>(
                 create: (_) => di.sl<NutritionLogBloc>(),
+              ),
+              // Game: created when the Game side is first shown.
+              BlocProvider<BodyWeightCubit>(
+                create: (_) => di.sl<BodyWeightCubit>()..load(),
+              ),
+              BlocProvider<CareerCubit>(
+                create: (_) => di.sl<CareerCubit>()..load(),
+              ),
+              BlocProvider<PlayerSearchCubit>(
+                create: (_) => di.sl<PlayerSearchCubit>(),
               ),
             ],
             child: child,

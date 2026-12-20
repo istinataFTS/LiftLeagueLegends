@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 
 import '../../core/constants/app_metadata_keys.dart';
@@ -12,7 +14,7 @@ import '../datasources/remote/user_profile_remote_datasource.dart';
 import '../dtos/supabase/supabase_user_profile_dto.dart';
 
 class UserProfileRepositoryImpl implements UserProfileRepository {
-  const UserProfileRepositoryImpl({
+  UserProfileRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
   });
@@ -23,12 +25,24 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   /// ([AppMetadataKeys.cachedUserProfile]) so the profile renders offline.
   final AppMetadataLocalDataSource localDataSource;
 
+  /// Lives as long as the app: the repository is a lazy singleton.
+  final StreamController<UserProfile> _ownProfileSaved =
+      StreamController<UserProfile>.broadcast();
+
+  /// Profile saves the server has answered. A read that was on its way
+  /// while one landed may carry the profile from before it, so it must not
+  /// replace the saved phone copy. Counted as soon as the server answers:
+  /// counting after the save's own phone write left a gap in which the
+  /// read could still write after it.
+  int _saves = 0;
+
   @override
   Future<Either<Failure, UserProfile?>> getProfile(String userId) {
     return RepositoryGuard.run(() async {
+      final int savesBefore = _saves;
       final UserProfile? profile = await remoteDataSource.getProfile(userId);
       if (profile != null) {
-        await _cacheIfSignedInUser(profile);
+        await _cacheIfSignedInUser(profile, unlessSavedSince: savesBefore);
       }
       return profile;
     });
@@ -44,9 +58,32 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   Future<Either<Failure, UserProfile>> upsertProfile(UserProfile profile) {
     return RepositoryGuard.run(() async {
       final UserProfile saved = await remoteDataSource.upsertProfile(profile);
-      await _cacheIfSignedInUser(saved);
+      _saves++;
+      await _announceIfOwn(saved);
       return saved;
     });
+  }
+
+  @override
+  Future<Either<Failure, UserProfile>> updateAvatarUrl(
+    String userId,
+    String? avatarUrl,
+  ) {
+    return RepositoryGuard.run(() async {
+      final UserProfile saved = await remoteDataSource.updateAvatarUrl(
+        userId,
+        avatarUrl,
+      );
+      _saves++;
+      await _announceIfOwn(saved);
+      return saved;
+    });
+  }
+
+  /// Keeps [saved] on the phone and tells [watchOwnProfile] listeners when
+  /// it is the signed-in user's own profile.
+  Future<void> _announceIfOwn(UserProfile saved) async {
+    if (await _cacheIfSignedInUser(saved)) _ownProfileSaved.add(saved);
   }
 
   @override
@@ -71,6 +108,9 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   }
 
   @override
+  Stream<UserProfile> watchOwnProfile() => _ownProfileSaved.stream;
+
+  @override
   Future<Either<Failure, List<UserProfileSummary>>> searchByUsername(
     String query, {
     int limit = 20,
@@ -81,16 +121,27 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
   }
 
   /// Writes [profile] to the phone copy when it belongs to the signed-in
-  /// user. Lookups of other users are never cached. A failed write is
-  /// logged and ignored: the server call itself succeeded.
-  Future<void> _cacheIfSignedInUser(UserProfile profile) async {
+  /// user, and says whether it does. Lookups of other users are never
+  /// cached. A failed write is logged and ignored: the server call itself
+  /// succeeded.
+  ///
+  /// With [unlessSavedSince] (a read's count of [_saves] when it set out)
+  /// the copy is left alone if a save has landed since.
+  Future<bool> _cacheIfSignedInUser(
+    UserProfile profile, {
+    int? unlessSavedSince,
+  }) async {
+    bool isOwn = false;
     try {
       final String? signedInUserId = await localDataSource.readString(
         AppMetadataKeys.currentAuthenticatedUserId,
       );
-      if (signedInUserId != profile.id) {
-        return;
+      isOwn = signedInUserId == profile.id;
+      if (!isOwn) {
+        return false;
       }
+      // Checked with no wait before the write, so no save can land between.
+      if (unlessSavedSince != null && _saves != unlessSavedSince) return true;
 
       await localDataSource.writeJsonObject(
         AppMetadataKeys.cachedUserProfile,
@@ -102,5 +153,6 @@ class UserProfileRepositoryImpl implements UserProfileRepository {
         category: 'profile',
       );
     }
+    return isOwn;
   }
 }

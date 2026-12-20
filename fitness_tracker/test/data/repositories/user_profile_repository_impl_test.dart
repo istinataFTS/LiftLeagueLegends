@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/constants/app_metadata_keys.dart';
 import 'package:fitness_tracker/core/errors/exceptions.dart';
@@ -38,6 +40,8 @@ void main() {
 
   Map<String, dynamic> cacheEntryFor(UserProfile p) =>
       SupabaseUserProfileDto.fromEntity(p).toMap();
+
+  setUpAll(() => registerFallbackValue(profile));
 
   setUp(() {
     mockRemote = _MockUserProfileRemoteDataSource();
@@ -177,6 +181,32 @@ void main() {
       ).called(1);
     });
 
+    test('announces the signed-in user\'s saved profile', () async {
+      final UserProfile saved = profile.copyWith(avatarUrl: 'https://a/b.jpg');
+      when(
+        () => mockRemote.upsertProfile(profile),
+      ).thenAnswer((_) async => saved);
+      final Future<UserProfile> announced = sut.watchOwnProfile().first;
+
+      await sut.upsertProfile(profile);
+
+      expect(await announced, saved);
+    });
+
+    test('does not announce another user\'s profile', () async {
+      when(
+        () => mockRemote.upsertProfile(otherProfile),
+      ).thenAnswer((_) async => otherProfile);
+      final List<UserProfile> announced = <UserProfile>[];
+      final sub = sut.watchOwnProfile().listen(announced.add);
+
+      await sut.upsertProfile(otherProfile);
+      await pumpEventQueue();
+
+      expect(announced, isEmpty);
+      await sub.cancel();
+    });
+
     test('returns Left(failure) on AuthSyncException', () async {
       when(
         () => mockRemote.upsertProfile(profile),
@@ -202,6 +232,142 @@ void main() {
   // ---------------------------------------------------------------------------
   // getCachedProfile
   // ---------------------------------------------------------------------------
+  group('updateAvatarUrl', () {
+    test('saves only the link, keeps the result on the phone and announces '
+        'it', () async {
+      final UserProfile withPhoto = profile.copyWith(avatarUrl: 'https://p');
+      when(
+        () => mockRemote.updateAvatarUrl('user-1', 'https://p'),
+      ).thenAnswer((_) async => withPhoto);
+      final Future<UserProfile> announced = sut.watchOwnProfile().first;
+
+      expect(
+        await sut.updateAvatarUrl('user-1', 'https://p'),
+        Right<dynamic, UserProfile>(withPhoto),
+      );
+      expect(await announced, withPhoto);
+      verify(
+        () => mockLocal.writeJsonObject(
+          AppMetadataKeys.cachedUserProfile,
+          cacheEntryFor(withPhoto),
+        ),
+      ).called(1);
+      verifyNever(() => mockRemote.upsertProfile(any()));
+    });
+  });
+
+  test('a read on its way during a save does not replace the saved phone '
+      'copy', () async {
+    final UserProfile withPhoto = profile.copyWith(avatarUrl: 'https://p');
+    final Completer<UserProfile?> slowRead = Completer<UserProfile?>();
+    when(
+      () => mockRemote.getProfile('user-1'),
+    ).thenAnswer((_) => slowRead.future);
+    when(
+      () => mockRemote.updateAvatarUrl('user-1', 'https://p'),
+    ).thenAnswer((_) async => withPhoto);
+
+    final reading = sut.getProfile('user-1');
+    await sut.updateAvatarUrl('user-1', 'https://p');
+    slowRead.complete(profile);
+    await reading;
+
+    verify(
+      () => mockLocal.writeJsonObject(
+        AppMetadataKeys.cachedUserProfile,
+        cacheEntryFor(withPhoto),
+      ),
+    ).called(1);
+    verifyNever(
+      () => mockLocal.writeJsonObject(
+        AppMetadataKeys.cachedUserProfile,
+        cacheEntryFor(profile),
+      ),
+    );
+  });
+
+  test('a read that would write after a save\'s own write leaves the saved '
+      'copy', () async {
+    // Each check of who is signed in waits until the test answers it, so
+    // the save's write can be made to land before the read's.
+    final List<Completer<String?>> whoIsSignedIn = <Completer<String?>>[];
+    when(
+      () => mockLocal.readString(AppMetadataKeys.currentAuthenticatedUserId),
+    ).thenAnswer((_) {
+      final Completer<String?> answer = Completer<String?>();
+      whoIsSignedIn.add(answer);
+      return answer.future;
+    });
+    final UserProfile withPhoto = profile.copyWith(avatarUrl: 'https://p');
+    final Completer<UserProfile?> slowRead = Completer<UserProfile?>();
+    when(
+      () => mockRemote.getProfile('user-1'),
+    ).thenAnswer((_) => slowRead.future);
+    when(
+      () => mockRemote.updateAvatarUrl('user-1', 'https://p'),
+    ).thenAnswer((_) async => withPhoto);
+
+    final reading = sut.getProfile('user-1');
+    final saving = sut.updateAvatarUrl('user-1', 'https://p');
+    await pumpEventQueue();
+    slowRead.complete(profile);
+    await pumpEventQueue();
+    expect(whoIsSignedIn, hasLength(2)); // the save's, then the read's
+
+    whoIsSignedIn[0].complete('user-1');
+    await saving;
+    whoIsSignedIn[1].complete('user-1');
+    await reading;
+
+    verify(
+      () => mockLocal.writeJsonObject(
+        AppMetadataKeys.cachedUserProfile,
+        cacheEntryFor(withPhoto),
+      ),
+    ).called(1);
+    verifyNever(
+      () => mockLocal.writeJsonObject(
+        AppMetadataKeys.cachedUserProfile,
+        cacheEntryFor(profile),
+      ),
+    );
+  });
+
+  test('a read that returns while a save is still writing its phone copy '
+      'leaves it alone', () async {
+    final List<Completer<void>> writes = <Completer<void>>[];
+    when(() => mockLocal.writeJsonObject(any(), any())).thenAnswer((_) {
+      final Completer<void> done = Completer<void>();
+      writes.add(done);
+      return done.future;
+    });
+    final UserProfile withPhoto = profile.copyWith(avatarUrl: 'https://p');
+    final Completer<UserProfile?> slowRead = Completer<UserProfile?>();
+    when(
+      () => mockRemote.getProfile('user-1'),
+    ).thenAnswer((_) => slowRead.future);
+    when(
+      () => mockRemote.updateAvatarUrl('user-1', 'https://p'),
+    ).thenAnswer((_) async => withPhoto);
+
+    final reading = sut.getProfile('user-1');
+    final saving = sut.updateAvatarUrl('user-1', 'https://p');
+    await pumpEventQueue();
+    expect(writes, hasLength(1)); // the save's, still going
+
+    slowRead.complete(profile);
+    await reading;
+    writes.single.complete();
+    await saving;
+
+    verifyNever(
+      () => mockLocal.writeJsonObject(
+        AppMetadataKeys.cachedUserProfile,
+        cacheEntryFor(profile),
+      ),
+    );
+  });
+
   group('getCachedProfile', () {
     test('returns the phone copy when it belongs to the user', () async {
       when(

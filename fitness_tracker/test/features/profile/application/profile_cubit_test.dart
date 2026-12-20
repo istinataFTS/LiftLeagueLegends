@@ -42,6 +42,7 @@ void main() {
   late ProfileCubit sut;
   late StreamController<void> sessionEstablishedController;
   late StreamController<void> sessionChangesController;
+  late StreamController<UserProfile> ownProfileController;
 
   final AppUser testUser = AppUser(
     id: 'user-1',
@@ -83,6 +84,11 @@ void main() {
       () => mockProfileRepo.getCachedProfile(any()),
     ).thenAnswer((_) async => const Right(null));
 
+    ownProfileController = StreamController<UserProfile>.broadcast();
+    when(
+      () => mockProfileRepo.watchOwnProfile(),
+    ).thenAnswer((_) => ownProfileController.stream);
+
     sut = ProfileCubit(
       repository: mockSessionRepo,
       sessionSyncService: mockSyncService,
@@ -95,6 +101,7 @@ void main() {
     await sut.close();
     await sessionEstablishedController.close();
     await sessionChangesController.close();
+    await ownProfileController.close();
   });
 
   // ---------------------------------------------------------------------------
@@ -553,6 +560,58 @@ void main() {
   // ---------------------------------------------------------------------------
   // Live session changes (lost / restored server login)
   // ---------------------------------------------------------------------------
+  group('own profile saved elsewhere', () {
+    test('shows the profile saved from the Career tab', () async {
+      await preloadAuthenticated();
+      final UserProfile withPhoto = testProfile.copyWith(
+        avatarUrl: 'https://example.com/a.jpg?v=1',
+      );
+
+      ownProfileController.add(withPhoto);
+      await pumpEventQueue();
+
+      expect(sut.state.userProfile, withPhoto);
+    });
+
+    test('ignores a saved profile that is not the session user', () async {
+      await preloadAuthenticated();
+      final UserProfile someoneElse = UserProfile(
+        id: 'user-2',
+        username: 'bob',
+        createdAt: DateTime(2025),
+        updatedAt: DateTime(2025),
+      );
+
+      ownProfileController.add(someoneElse);
+      await pumpEventQueue();
+
+      expect(sut.state.userProfile, testProfile);
+    });
+
+    test('a load on its way when the save lands keeps the saved one', () async {
+      when(
+        () => mockSessionRepo.getCurrentSession(),
+      ).thenAnswer((_) async => Right(authenticatedSession));
+      final Completer<Either<Failure, UserProfile?>> slowRead =
+          Completer<Either<Failure, UserProfile?>>();
+      when(
+        () => mockProfileRepo.getProfile('user-1'),
+      ).thenAnswer((_) => slowRead.future);
+      final UserProfile withPhoto = testProfile.copyWith(
+        avatarUrl: 'https://example.com/a.jpg?v=2',
+      );
+
+      final Future<void> loading = sut.loadProfile();
+      await pumpEventQueue();
+      ownProfileController.add(withPhoto);
+      await pumpEventQueue();
+      slowRead.complete(Right(testProfile));
+      await loading;
+
+      expect(sut.state.userProfile, withPhoto);
+    });
+  });
+
   group('session changes', () {
     test('re-reads the phone session when watchSessionChanges fires', () async {
       await preloadAuthenticated();

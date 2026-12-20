@@ -121,18 +121,4 @@ void main() {
       expect(find.text('SAMPLE DATA'), findsOneWidget);
     });
   });
-
-  group('PlayersPage', () {
-    testWidgets('takes a username and says search is coming', (
-      WidgetTester tester,
-    ) async {
-      await tester.pumpWidget(buildSubject(const PlayersPage()));
-
-      await tester.enterText(find.byType(TextField), 'lifter');
-      await tester.pump();
-
-      expect(find.text('lifter'), findsOneWidget);
-      expect(find.text('COMING SOON'), findsOneWidget);
-    });
-  });
 }

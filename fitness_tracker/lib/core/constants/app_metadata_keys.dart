@@ -19,4 +19,9 @@ class AppMetadataKeys {
   /// The signed-in user's own profile, as last read from or saved to the
   /// server. Lets the profile render offline. Deleted on sign-out.
   static const String cachedUserProfile = 'session.user_profile';
+
+  /// The signed-in user's body weight, as last read from or saved to the
+  /// server. Lets the Game side's weight check work offline. Deleted on
+  /// sign-out.
+  static const String cachedBodyWeight = 'session.body_weight';
 }

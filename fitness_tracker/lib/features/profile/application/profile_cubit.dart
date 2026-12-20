@@ -105,7 +105,21 @@ class ProfileCubit extends Cubit<ProfileState> {
       if (isClosed || _isSigningOut) return;
       unawaited(_reloadSession());
     });
+
+    // The Game's Career can change the photo; show it here too.
+    _ownProfileSub = _userProfileRepository.watchOwnProfile().listen((
+      UserProfile profile,
+    ) {
+      if (!_isCurrentUser(profile.id)) return;
+      _profileSaves++;
+      emit(state.copyWith(userProfile: profile));
+    });
   }
+
+  /// Own-profile saves seen so far. A load that was on its way while one
+  /// arrived may carry the profile from before it, so its result is
+  /// dropped.
+  int _profileSaves = 0;
 
   /// Shown when a profile edit can't reach the server. Profile editing is
   /// online-only; everything else works offline.
@@ -118,12 +132,14 @@ class ProfileCubit extends Cubit<ProfileState> {
   final UserProfileRepository _userProfileRepository;
   late final StreamSubscription<void> _onSessionEstablishedSub;
   late final StreamSubscription<void> _sessionChangesSub;
+  late final StreamSubscription<UserProfile> _ownProfileSub;
   bool _isSigningOut = false;
 
   @override
   Future<void> close() async {
     await _onSessionEstablishedSub.cancel();
     await _sessionChangesSub.cancel();
+    await _ownProfileSub.cancel();
     return super.close();
   }
 
@@ -424,12 +440,15 @@ class ProfileCubit extends Cubit<ProfileState> {
   /// session user, so a late response can't resurrect a signed-out session
   /// or show another account's profile.
   Future<void> _loadUserProfile(String userId) async {
+    final int savesBefore = _profileSaves;
+    bool isCurrent() => _isCurrentUser(userId) && _profileSaves == savesBefore;
+
     final cachedResult = await _userProfileRepository.getCachedProfile(userId);
     final UserProfile? cached = cachedResult.fold<UserProfile?>(
       (_) => null,
       (profile) => profile,
     );
-    if (cached != null && _isCurrentUser(userId)) {
+    if (cached != null && isCurrent()) {
       emit(state.copyWith(userProfile: cached));
     }
 
@@ -438,7 +457,7 @@ class ProfileCubit extends Cubit<ProfileState> {
       (_) => null,
       (profile) => profile,
     );
-    if (remote != null && _isCurrentUser(userId)) {
+    if (remote != null && isCurrent()) {
       emit(state.copyWith(userProfile: remote));
     }
   }

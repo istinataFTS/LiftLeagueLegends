@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/themes/app_theme.dart';
+import '../../../../presentation/shared/widgets/player_avatar.dart';
 import '../models/profile_view_data.dart';
 import '../profile_page_keys.dart';
 
@@ -96,8 +97,12 @@ class _ProfileHeader extends StatelessWidget {
               width: 4,
             ),
           ),
-          child: const Center(
-            child: Icon(Icons.person, color: Colors.white, size: 50),
+          child: PlayerAvatar(
+            key: ProfilePageKeys.photoKey,
+            photoUrl: viewData.photoUrl,
+            size: 92,
+            backgroundColor: AppTheme.primaryOrange,
+            iconColor: Colors.white,
           ),
         ),
         const SizedBox(height: 16),

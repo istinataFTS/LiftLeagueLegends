@@ -32,6 +32,7 @@ class ProfileViewDataMapper {
       errorMessage: state.errorMessage,
       username: profile?.username,
       bio: profile?.bio,
+      photoUrl: profile?.avatarUrl,
     );
   }
 

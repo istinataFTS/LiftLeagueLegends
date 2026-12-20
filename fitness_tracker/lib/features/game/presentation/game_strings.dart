@@ -55,9 +55,46 @@ class GameStrings {
   static const String pointsUnit = 'pts';
   static const String weightUnit = 'kg';
 
-  // Players.
-  static const String playersTitle = 'Players';
-  static const String searchHint = 'Search by username';
-  static const String playersEmpty =
-      'Find players by username to invite them to your party.';
+  // Career.
+  static const String careerTitle = 'Career';
+  static const String searchHint = 'Search players by username';
+  static const String searchTooShort = 'Type at least 2 letters.';
+  static const String searchEmpty = 'No players found.';
+  static const String searchOffline = "Can't search while offline.";
+  static const String searchFailed = "Search didn't work. Try again.";
+  static const String pointsSection = 'Points';
+  static const String pointsNone = '—';
+  static const String pointsSoon = 'Scoring starts soon.';
+  static const String prsSection = 'PRs';
+  static const String chest = 'Chest';
+  static const String benchPress = 'Bench press';
+  static const String inclineDumbbellPress = 'Incline DB press';
+  static const String noSetsYet = 'No sets yet';
+  static const String allPrs = 'All PRs';
+  static const String you = 'You';
+  static const String honorsSection = 'Honors';
+  static const String honorsEmpty =
+      'No honors yet. Win a competition to earn one.';
+  static const String weightHidden = 'Weight hidden';
+  static const String weightNotSet = 'No weight set';
+  static const String showWeight = 'Show my weight to other players';
+  static const String hideWeight = 'Hide my weight from other players';
+  static const String changePhoto = 'Change photo';
+  static const String photoFromGallery = 'Choose from gallery';
+  static const String photoFromCamera = 'Take a photo';
+  static const String removePhoto = 'Remove photo';
+  static const String retry = 'Retry';
+
+  // Body weight.
+  static const String weightTitle = 'Body weight';
+  static const String weightGateBody =
+      'Enter your body weight to play. We use it to match you with players '
+      'of similar weight. Update it every two months.';
+  static const String weightDialogBody = 'Saving restarts the two-month clock.';
+  static const String save = 'Save';
+  static const String cancel = 'Cancel';
+
+  /// The allowed range in the user's unit, e.g. "30 and 300 kg".
+  static String weightRangeError(String min, String max, String unit) =>
+      'Enter a weight between $min and $max $unit.';
 }

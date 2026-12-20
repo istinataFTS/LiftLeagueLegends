@@ -50,6 +50,10 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<!-- Privacy - Required for App Store -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo for your player profile.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo for your player profile.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>This app does not track user data.</string>
 	<!-- Prevent backup of database to iCloud -->

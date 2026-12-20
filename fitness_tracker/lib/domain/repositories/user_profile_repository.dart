@@ -21,6 +21,19 @@ abstract class UserProfileRepository {
   /// copy belongs to a different user. Never touches the network.
   Future<Either<Failure, UserProfile?>> getCachedProfile(String userId);
 
+  /// Sets only the signed-in user's photo link ([avatarUrl] null clears
+  /// it). The rest of the profile stays as the server has it, so a rename
+  /// made meanwhile (on Training's Profile, or another phone) is kept.
+  Future<Either<Failure, UserProfile>> updateAvatarUrl(
+    String userId,
+    String? avatarUrl,
+  );
+
+  /// The signed-in user's own profile each time it is saved, so every
+  /// screen showing it (Training's Profile, the Game's Career) stays in step
+  /// when one of them changes it.
+  Stream<UserProfile> watchOwnProfile();
+
   /// Returns profiles whose username contains [query] (case-insensitive).
   /// Results are limited to [limit] entries (default 20).
   Future<Either<Failure, List<UserProfileSummary>>> searchByUsername(

@@ -31,6 +31,7 @@ import '../features/home/application/usecases/load_home_dashboard_data.dart';
 import 'modules/register_core_module.dart';
 import 'modules/register_exercises_module.dart';
 import 'modules/register_history_module.dart';
+import 'modules/register_game_module.dart';
 import 'modules/register_meals_nutrition_module.dart';
 import 'modules/register_muscle_load_module.dart';
 import 'modules/register_muscle_stimulus_module.dart';
@@ -57,6 +58,7 @@ Future<void> init({
   registerMuscleStimulusModule(sl);
   registerMuscleLoadModule(sl);
   registerHistoryModule(sl);
+  registerGameModule(sl);
   _registerAppComposition(sl);
 
   if (registerOverrides != null) {
