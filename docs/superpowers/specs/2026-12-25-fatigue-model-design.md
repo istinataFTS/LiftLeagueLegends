@@ -67,9 +67,9 @@ max. A new set's reps left = `30 × (max / weight − 1) − reps`, at least 0;
 a set above your max counts as failure. Bodyweight sets (weight 0) use reps
 instead: best reps (+ the same capped credit) minus this set's reps.
 
-**No history on this exercise** (nothing in 90 days): the set counts as
-2 reps left unless the picker says harder — except a set at 70% or less of
-that day's heaviest set on the exercise, which counts as a warm-up (0).
+**No history on this exercise** (nothing in 90 days): the estimate reads
+2 reps left — or warm-up (6+) for a set at 70% or less of that day's
+heaviest set on the exercise — and the picker still wins when it is harder.
 
 ### 2. The training day
 
@@ -139,7 +139,8 @@ An adjustment changes that muscle's slow part at the moment it is made
 
 Adjustments are saved on the server (needs a connection, like body weight)
 so later competitions can trust them; the phone keeps a copy so the figure
-works offline.
+works offline. The copy is refreshed after every sync and when the sheet
+opens, so an adjustment made on another phone shows here too.
 
 ### 6. Personal speed (the app learns your recovery)
 
@@ -162,8 +163,9 @@ Expected reps at that weight = `30 × (max / weight − 1) − picker reps left`
 - **Limits:** speed stays between **0.8** (20% faster than the formula) and
   **1.5** (50% slower). A natural lifter can't go past either, however well
   or badly they live.
-- **Beginners:** in the first 60 days after a player's first logged set (ever,
-  not just inside the replay window), "faster" results are ignored (strength rises every session then anyway).
+- **Beginners:** in the first 60 days after a player's first logged set
+  (the earliest in the 270 days the app reads, so a player back after a
+  longer break counts as new), "faster" results are ignored (strength rises every session then anyway).
 - **Recent weeks count most:** between checks the speed drifts back toward
   1.0, halving its distance every 14 days. A great stretch two months ago
   barely matters; after a break the player is back near the formula within
@@ -241,8 +243,8 @@ checked to fail without its fix.
   3 to failure ≈ 47 h before the baseline); a heavy set picked "Warm-up"
   still counts by its estimate; the capped credit (a max can't grow from
   "easy" labels); a 01:00 set belongs to the previous day; stacking;
-  2 hard sets a day never pile up, 6 a day reach overreached in 3 days and
-  stay; the slow part is exactly 5% at the recovery time; the quick part
+  a day that recovers within 24 h never piles up, four Max sets a day
+  (dose 6) reach overreached on day 3 and stay; the slow part is exactly 5% at the recovery time; the quick part
   never blocks readiness; new-to-it after 8 weeks; each personal-speed case
   (slower, faster, no change, limits, beginner, drift, adjustments don't
   teach); adjustment rules (range, once a week, 7 days since last set,
