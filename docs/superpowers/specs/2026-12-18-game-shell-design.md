@@ -129,10 +129,12 @@ Decided in chat 2026-12-13 to 2026-12-18. Not built in this step.
   above 5% it costs points. All sets for a muscle on the same day only add
   points or score 0 — never a penalty for two workouts in one day. The day
   turns over at about 3–4 AM. Past a volume cap, a day's further sets score 0.
-- **Fatigue model** (to be rebuilt): recovery 15–20% slower than a person
-  with perfect sleep, food and no stress; per-set fatigue depends on reps,
-  intensity and weight (warm-ups add little). Must be shaped so "5%" lands at
-  the real recovery time. Per-set formula parked for research.
+- **Fatigue model** (designed in `2026-12-25-fatigue-model-design.md`):
+  recovery 10% slower than a person with perfect sleep, food and no stress
+  (lowered from 15–20% on 2026-12-25); per-set fatigue from effort judged
+  against the player's own history, reps and exercise type (warm-ups add
+  nothing); "5%" lands at the real recovery time; the app learns each
+  player's recovery speed within limits a natural lifter can reach.
 - **Manual adjustment:** from a pop-up opened by a button on the 2D figure;
   add up to +20% fatigue or remove up to −10% (flat), once per week per
   muscle, within 7 days of that muscle's last workout.
@@ -141,3 +143,7 @@ Decided in chat 2026-12-13 to 2026-12-18. Not built in this step.
 - **Points are hidden when a set is logged;** a player's total never goes
   below 0. When points are revealed is still open.
 - **Profile:** wall of honors, username search, profile picture.
+- **Gyms** (2026-12-20): every set is stored with its gym. Gyms come from a
+  map of real gyms (OpenStreetMap); a player can create a missing one and
+  pin it on the map. A global gym points leaderboard adds each member's
+  points to their gym.
