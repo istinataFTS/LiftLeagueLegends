@@ -3,16 +3,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/bloc/bloc_effects_mixin.dart';
 import '../../../../core/constants/app_strings.dart';
-import '../../../../core/constants/legacy_muscle_group_map.dart';
-import '../../../../core/constants/muscle_groups.dart';
 import '../../../../core/logging/app_logger.dart';
 import '../../../../core/utils/week_date_utils.dart';
 import '../../../../domain/entities/exercise.dart';
-import '../../../../domain/entities/muscle_visual_data.dart';
-import '../../../../domain/entities/time_period.dart';
 import '../../../../domain/entities/workout_set.dart';
 import '../../../../domain/usecases/muscle_stimulus/calculate_muscle_stimulus.dart';
-import '../../../../domain/usecases/muscle_stimulus/get_muscle_visual_data.dart';
 import '../../../../domain/usecases/workout_sets/add_workout_set.dart';
 import '../../../../domain/usecases/workout_sets/get_exercise_personal_record.dart';
 import '../../../../domain/usecases/workout_sets/get_weekly_sets.dart';
@@ -120,7 +115,6 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
   final AddWorkoutSet addWorkoutSet;
   final GetWeeklySets getWeeklySets;
   final CalculateMuscleStimulus calculateMuscleStimulus;
-  final GetMuscleVisualData getMuscleVisualData;
   final GetExercisePersonalRecord getExercisePersonalRecord;
 
   List<WorkoutSet> _cachedWeeklySets = [];
@@ -130,7 +124,6 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
     required this.addWorkoutSet,
     required this.getWeeklySets,
     required this.calculateMuscleStimulus,
-    required this.getMuscleVisualData,
     required this.getExercisePersonalRecord,
   }) : super(WorkoutInitial()) {
     on<AddWorkoutSetEvent>(_onAddWorkoutSet);
@@ -314,12 +307,7 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
       weeklySets,
     );
 
-    // The PR read and the fatigue-map read are independent — kick both off
-    // before awaiting either so they run in parallel.
-    final prFuture = getExercisePersonalRecord(exercise.id);
-    final muscleFuture = getMuscleVisualData(TimePeriod.week);
-
-    final prResult = await prFuture;
+    final prResult = await getExercisePersonalRecord(exercise.id);
     final WorkoutSet? personalRecord = prResult.fold((failure) {
       AppLogger.warning(
         'getExercisePersonalRecord failed: ${failure.message}',
@@ -328,47 +316,11 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
       return null;
     }, (set) => set);
 
-    final muscleResult = await muscleFuture;
-    final Map<String, MuscleVisualData> visualByMuscle = muscleResult.fold((
-      failure,
-    ) {
-      AppLogger.warning(
-        'getMuscleVisualData failed: ${failure.message}',
-        category: 'workout',
-      );
-      return <String, MuscleVisualData>{};
-    }, (map) => map);
-
-    // Keys are now 1:1 with the canonical taxonomy on both sides, so each
-    // selected muscle reads its visual data directly (legacy keys are
-    // canonicalised defensively).
-    final List<MuscleFatigue> muscles = <MuscleFatigue>[];
-    final Set<String> seenCanonical = <String>{};
-    for (final muscle in exercise.muscleGroups) {
-      final String canonical = LegacyMuscleGroupMap.canonicalizeMuscleKey(
-        muscle,
-      );
-      // Two legacy keys can fold to one canonical key — emit each muscle once.
-      if (!seenCanonical.add(canonical)) continue;
-      final data = visualByMuscle[canonical];
-      if (data == null) continue;
-      muscles.add(
-        MuscleFatigue(
-          coarseGroup: canonical,
-          displayName: MuscleGroups.getDisplayName(canonical),
-          percent: (data.visualIntensity * 100).round().clamp(0, 100),
-          bucket: data.bucket,
-          color: data.color,
-        ),
-      );
-    }
-
     return ExerciseInsight(
       exerciseId: exercise.id,
       personalRecord: personalRecord,
       setsToday: today.sets,
       volumeTodayKg: today.volumeKg,
-      muscles: muscles,
     );
   }
 
@@ -391,9 +343,7 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
   }
 
   /// [insight] with today's count and volume recomputed from
-  /// [_cachedWeeklySets] and [personalRecord] as its record. The fatigue
-  /// chips are kept: they only change after the stimulus rebuild, and the
-  /// reload that follows it recomputes them.
+  /// [_cachedWeeklySets] and [personalRecord] as its record.
   ExerciseInsight? _withLocalTotals(
     ExerciseInsight? insight, {
     required WorkoutSet? personalRecord,
@@ -409,7 +359,6 @@ class WorkoutBloc extends Bloc<WorkoutEvent, WorkoutState>
       personalRecord: personalRecord,
       setsToday: today.sets,
       volumeTodayKg: today.volumeKg,
-      muscles: insight.muscles,
     );
   }
 

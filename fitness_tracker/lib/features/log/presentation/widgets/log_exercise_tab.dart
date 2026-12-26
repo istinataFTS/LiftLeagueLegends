@@ -288,7 +288,7 @@ class _LogExerciseTabState extends State<LogExerciseTab> {
 
   /// The insight only applies when it matches the currently-selected exercise
   /// (a stale insight for a previous selection must not paint this card).
-  /// PR + fatigue read "current" data and are intentionally not date-scoped.
+  /// The PR reads "current" data and is intentionally not date-scoped.
   ExerciseInsight? _insightFor(WorkoutState state) {
     if (state is! WorkoutLoaded) return null;
     final ExerciseInsight? insight = state.selectedInsight;

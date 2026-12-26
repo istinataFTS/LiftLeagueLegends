@@ -28,7 +28,6 @@ void registerWorkoutModule(GetIt sl) {
       addWorkoutSet: sl(),
       getWeeklySets: sl(),
       calculateMuscleStimulus: sl(),
-      getMuscleVisualData: sl(),
       getExercisePersonalRecord: sl(),
     ),
   );

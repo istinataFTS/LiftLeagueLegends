@@ -7,17 +7,22 @@ import '../../../core/time/system_clock.dart';
 import '../../../core/utils/calendar_day.dart';
 import '../../entities/muscle_stimulus.dart' as stimulus_entity;
 import '../../entities/muscle_visual_data.dart';
-import '../../entities/stimulus_calculation_rules.dart';
 import '../../entities/time_period.dart';
+import '../../fatigue/muscle_fatigue.dart';
 import '../../muscle_visual/muscle_visual_contract.dart';
 import '../../repositories/muscle_stimulus_repository.dart';
+import '../fatigue/get_muscle_fatigue.dart';
 
 class GetMuscleVisualData {
   final MuscleStimulusRepository muscleStimulusRepository;
+
+  /// The fatigue view ([TimePeriod.week]); volume reads the repository.
+  final GetMuscleFatigue getMuscleFatigue;
   final Clock _clock;
 
   const GetMuscleVisualData(
     this.muscleStimulusRepository, {
+    required this.getMuscleFatigue,
     Clock clock = const SystemClock(),
   }) : _clock = clock;
 
@@ -84,62 +89,35 @@ class GetMuscleVisualData {
   Future<Either<Failure, Map<String, MuscleVisualData>>>
   _getWeekVisualData() async {
     try {
-      final now = _clock.now();
-      final todayStart = CalendarDay.startOfDay(now);
-      final mode = MuscleVisualContract.aggregationModeForPeriod(
-        TimePeriod.week,
-      );
-
-      // One query for every muscle's row today.
-      final rowsResult = await muscleStimulusRepository.getAllStimulusForDate(
-        todayStart,
-      );
-
-      // Propagate repository failures — silently treating them as untrained
-      // would hide real errors on the default (fatigue) view.
-      return rowsResult.fold((failure) => Left(failure), (rows) {
-        final rowsByMuscle = _indexByMuscle(rows);
-        final visual = <String, MuscleVisualData>{};
-
-        for (final muscle in MuscleStimulus.allMuscleGroups) {
-          final row = rowsByMuscle[muscle];
-
-          if (row == null ||
-              row.fatigueAnchorTimestamp == null ||
-              row.fatigueScore <= 0) {
-            visual[muscle] = MuscleVisualData.untrained(
+      final MuscleVisualAggregationMode mode =
+          MuscleVisualContract.aggregationModeForPeriod(TimePeriod.week);
+      final Either<Failure, FatigueReport> result = await getMuscleFatigue();
+      return result.map(
+        (FatigueReport report) => <String, MuscleVisualData>{
+          for (final String muscle in MuscleStimulus.allMuscleGroups)
+            muscle: _fatigueVisual(
               muscle,
-              aggregationMode: mode,
-            );
-            continue;
-          }
-
-          final anchorDay = CalendarDay.startOfDay(
-            DateTime.fromMillisecondsSinceEpoch(row.fatigueAnchorTimestamp!),
-          );
-          final daysSince = CalendarDay.calendarDaysBetween(
-            anchorDay,
-            todayStart,
-          );
-          final current = StimulusCalculationRules.decayFatigue(
-            row.fatigueScore,
-            daysSince,
-          );
-
-          visual[muscle] = current <= 0
-              ? MuscleVisualData.untrained(muscle, aggregationMode: mode)
-              : MuscleVisualData.fromFatigue(
-                  muscleGroup: muscle,
-                  fatigue: current,
-                  aggregationMode: mode,
-                );
-        }
-        return Right(visual);
-      });
+              report.muscles[muscle]?.shownPercent ?? 0,
+              mode,
+            ),
+        },
+      );
     } catch (e) {
       return Left(UnexpectedFailure('Failed to get fatigue visual data: $e'));
     }
   }
+
+  static MuscleVisualData _fatigueVisual(
+    String muscle,
+    double percent,
+    MuscleVisualAggregationMode mode,
+  ) => percent <= 0
+      ? MuscleVisualData.untrained(muscle, aggregationMode: mode)
+      : MuscleVisualData.fromFatigue(
+          muscleGroup: muscle,
+          fatigue: percent,
+          aggregationMode: mode,
+        );
 
   Future<Either<Failure, Map<String, MuscleVisualData>>>
   _getMonthVisualData() async {

@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-20.
+machines. Last updated: 2026-12-26.
 
 ## Working with the user
 
@@ -42,12 +42,35 @@ far is in the appendix of
    is not live yet**: it goes out through the Supabase Deploy workflow (see
    "Supabase deploys" under Gotchas) before the build goes on the phone, or
    the Game side can't save a weight;
-3. new fatigue model (next; research done 2026-12-20, design in progress);
+3. split in two (2026-12-20):
+   - **3a, new fatigue model** — **built 2026-12-26** on branch
+     `feat/fatigue-model` (based on `fix/supabase-deploy-workflow`),
+     pushed with a PR each, not merged, not on the phone yet. Research
+     `docs/superpowers/specs/2026-12-25-fatigue-model-research.md`, spec
+     `docs/superpowers/specs/2026-12-25-fatigue-model-design.md`, plan
+     `docs/superpowers/plans/2026-12-26-fatigue-model.md` (its "Changes made
+     while building" lists where the code differs). Fatigue is worked out on
+     demand from the sets (`lib/domain/fatigue/`); nothing is stored. The
+     Adjust button on the Home figure saves to a new server table, so **the
+     migration `20261225000000_fatigue_adjustments.sql` must be live before
+     the build goes on the phone** (without it only saving a change fails).
+     Still to do, each on the user's go: merge the deploy fix's PR,
+     then this branch; dry run, then real deploy of both migrations (a real
+     deploy runs from `main` only, so both must be merged first); release
+     APK. Then check on the phone: the figure's colours after
+     a logged session, the Adjust sheet (ranges, a save, "Used · again …"),
+     the offline message, and the figure after reopening the app hours later;
+   - **3b, gyms** — every set stored with its gym; gyms from OpenStreetMap
+     copied to our server, players can create a missing gym and pin it on
+     the map; machine and cable history per gym, free weights shared;
 4. set classification, scoring and loadouts for one player;
 5. parties, matchmaking and two-week competitions on the server;
 6. global leaderboards and six-month seasons.
 
-Still open: when hidden points are revealed, and the trainers' bonuses.
+Later: a global gym points leaderboard (members' points add to their gym)
+with the step 6 leaderboards; a separate recovery formula for enhanced
+lifters. Still open: when hidden points are revealed, the trainers' bonuses,
+home gym vs the gym of each set for gym points.
 
 ## Where the work stands
 
@@ -212,6 +235,12 @@ bring it back, so it is frozen, not abandoned.
   CLI uses a temporary login role). The three migrations were checked on
   2026-12-20 against a copy of the August schema in `postgres:16-alpine`:
   all re-runnable, and the Career rules hold (13 access checks).
+- **Supabase grants.** Since 2026-10-30 Supabase no longer opens new
+  `public` tables to the app on existing projects
+  (<https://supabase.com/changelog/45329>). Every migration that creates a
+  table must grant access itself, or the app gets "permission denied"; both
+  waiting migrations do since 2026-12-26. A plain `postgres:16-alpine`
+  container without `alter default privileges` reproduces the refusal.
 - **Supabase Storage policies.** An upload with `upsert: true` needs
   select, insert and update policies on `storage.objects`, and `remove()`
   needs select and delete. Without the select policy the upload is refused

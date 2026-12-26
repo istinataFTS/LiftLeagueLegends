@@ -1509,6 +1509,90 @@ void main() {
     });
   });
 
+  group('the figure is refreshed if stale', () {
+    void verifyAsked(int times) => times == 0
+        ? verifyNever(() => muscleVisualBloc.add(const RefreshIfStaleEvent()))
+        : verify(
+            () => muscleVisualBloc.add(const RefreshIfStaleEvent()),
+          ).called(times);
+
+    Future<void> swipeTo(WidgetTester tester, double dx) async {
+      await tester.fling(find.byType(PageView), Offset(dx, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> leaveAndReopenApp(WidgetTester tester) async {
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+    }
+
+    testWidgets('when Home is opened from the bar', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await tester.tap(find.text('HISTORY'));
+      await tester.pump();
+      verifyAsked(0);
+
+      await tester.tap(find.text('HOME'));
+      await tester.pump();
+
+      verifyAsked(1);
+    });
+
+    testWidgets('when the app comes back on Home', (WidgetTester tester) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+
+      await leaveAndReopenApp(tester);
+
+      verifyAsked(1);
+    });
+
+    testWidgets('not when the app comes back on another page', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await tester.tap(find.text('HISTORY'));
+      await tester.pump();
+
+      await leaveAndReopenApp(tester);
+
+      verifyAsked(0);
+    });
+
+    testWidgets('when a swipe back from the Game settles on Home', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(buildSubject());
+      await tester.pump();
+      await swipeTo(tester, -400);
+      await leaveAndReopenApp(tester);
+      verifyAsked(0);
+
+      await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // Still moving: the reload waits for the swipe to settle.
+      verifyAsked(0);
+      await tester.pump(const Duration(seconds: 1));
+
+      verifyAsked(1);
+    });
+  });
+
   group('body weight gate with the real weight check', () {
     final DateTime start = DateTime.utc(2026, 12, 19, 10);
     late FakeClock clock;

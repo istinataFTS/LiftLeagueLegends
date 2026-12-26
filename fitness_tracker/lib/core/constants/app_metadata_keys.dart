@@ -24,4 +24,9 @@ class AppMetadataKeys {
   /// server. Lets the Game side's weight check work offline. Deleted on
   /// sign-out.
   static const String cachedBodyWeight = 'session.body_weight';
+
+  /// The signed-in user's manual fatigue adjustments from the last 180
+  /// days, as last read from or saved to the server. Lets the figure apply
+  /// them offline. Deleted on sign-out.
+  static const String cachedFatigueAdjustments = 'session.fatigue_adjustments';
 }

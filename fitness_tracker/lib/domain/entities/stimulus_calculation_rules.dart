@@ -70,29 +70,6 @@ class StimulusCalculationRules {
     return currentWeeklyLoad * MuscleStimulus.weeklyDecayFactor;
   }
 
-  static double calculateRecoveryDecay({
-    required double initialStimulus,
-    required String muscleGroup,
-    required double hoursElapsed,
-  }) {
-    assert(initialStimulus >= 0.0, 'Initial stimulus must be non-negative');
-    assert(hoursElapsed >= 0.0, 'Hours elapsed must be non-negative');
-
-    // Handle zero cases
-    if (initialStimulus == 0.0 || hoursElapsed == 0.0) {
-      return initialStimulus;
-    }
-
-    // Get muscle-specific recovery rate
-    final k = MuscleStimulus.getRecoveryRate(muscleGroup);
-
-    // Calculate remaining stimulus using exponential decay
-    final remainingStimulus = initialStimulus * exp(-k * hoursElapsed);
-
-    // Ensure non-negative result
-    return remainingStimulus.clamp(0.0, initialStimulus);
-  }
-
   static double calculateVisualIntensity({
     required double totalStimulus,
     required double threshold,
@@ -148,52 +125,8 @@ class StimulusCalculationRules {
     return factor >= 0.0 && factor <= 1.0;
   }
 
-  // ==================== FATIGUE MODEL PRIMITIVES ====================
-
-  /// 1 + ((clampedIntensity - 1) / 4)^2, intensity clamped to [1,5].
-  /// Warm-up (logged intensity 0) is treated as 1 (lowest), matching the formula's domain.
-  static double fatigueIntensityMultiplier(int intensity) {
-    final c = intensity.clamp(1, 5);
-    final x = (c - 1) / 4.0;
-    return 1.0 + x * x;
-  }
-
-  /// Effective per-rep load: external weight plus a nominal bodyweight floor,
-  /// so a set logged at `weight == 0` still carries load. Used by both fatigue
-  /// and volume so the two stay consistent.
+  /// Effective per-rep load for volume: external weight plus a nominal
+  /// bodyweight floor, so a set logged at `weight == 0` still carries load.
   static double effectiveLoad(double weight) =>
       weight + MuscleStimulus.bodyweightRepLoad;
-
-  /// Fatigue contributed by one set to one muscle (before accumulation/decay).
-  /// volumeLoad = effectiveLoad(weight)*reps;
-  /// stress = volumeLoad * intensityMultiplier * muscleFactor;
-  /// gain = stress / NORMALIZATION_CONSTANT.
-  /// Bodyweight (weight==0) accumulates via the [effectiveLoad] floor.
-  static double fatigueGain({
-    required double weight,
-    required int reps,
-    required int intensity,
-    required double muscleFactor,
-  }) {
-    final volumeLoad = effectiveLoad(weight) * reps;
-    final stress =
-        volumeLoad * fatigueIntensityMultiplier(intensity) * muscleFactor;
-    return stress / MuscleStimulus.fatigueNormalizationConstant;
-  }
-
-  /// Delayed-recovery decay over [days] elapsed since the last set.
-  /// fatigue * e^(-(0.25*d + 0.06*d^2)); [days] <= 0 returns [fatigue] unchanged.
-  static double decayFatigue(double fatigue, int days) {
-    if (days <= 0) return fatigue;
-    final d = days.toDouble();
-    return fatigue *
-        exp(
-          -(MuscleStimulus.fatigueDecayLinearCoeff * d +
-              MuscleStimulus.fatigueDecayQuadraticCoeff * d * d),
-        );
-  }
-
-  /// Accumulate a new set's gain onto a decayed running value, capped at 100.
-  static double accumulateFatigue(double decayed, double gain) =>
-      (decayed + gain).clamp(0.0, 100.0);
 }

@@ -17,6 +17,9 @@ class HomePageKeys {
   static const Key homeRetryButtonKey = ValueKey<String>(
     'home_page_retry_button',
   );
+  static const Key adjustFatigueButtonKey = ValueKey<String>(
+    'home_adjust_fatigue_button',
+  );
   static const Key macroStripKey = ValueKey<String>('home_macro_strip');
   static const Key bodyVisualKey = ValueKey<String>('home_body_visual');
   static const Key bodyVisualFlipButtonKey = ValueKey<String>(
