@@ -52,6 +52,13 @@ create trigger trg_fatigue_adjustment_rules
 
 alter table public.fatigue_adjustments enable row level security;
 
+-- Since 2026-10-30 Supabase no longer opens new tables to the app: without
+-- these grants every request is refused. The policies still decide which
+-- rows. The revoke gives the same access on projects with the old default.
+revoke all on table public.fatigue_adjustments from anon, authenticated;
+grant select, insert on table public.fatigue_adjustments to authenticated;
+grant all on table public.fatigue_adjustments to service_role;
+
 drop policy if exists "fatigue_adjustments: owner select"
   on public.fatigue_adjustments;
 create policy "fatigue_adjustments: owner select"

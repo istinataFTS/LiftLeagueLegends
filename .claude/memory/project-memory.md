@@ -54,9 +54,10 @@ far is in the appendix of
      Adjust button on the Home figure saves to a new server table, so **the
      migration `20261225000000_fatigue_adjustments.sql` must be live before
      the build goes on the phone** (without it only saving a change fails).
-     Still to do, each on the user's go: push and merge the deploy fix; dry
-     run, then real deploy of both migrations; rebase, push and PR this
-     branch; release APK. Then check on the phone: the figure's colours after
+     Still to do, each on the user's go: push, PR and merge the deploy fix,
+     then this branch; dry run, then real deploy of both migrations (a real
+     deploy runs from `main` only, so both must be merged first); release
+     APK. Then check on the phone: the figure's colours after
      a logged session, the Adjust sheet (ranges, a save, "Used · again …"),
      the offline message, and the figure after reopening the app hours later;
    - **3b, gyms** — every set stored with its gym; gyms from OpenStreetMap
@@ -234,6 +235,12 @@ bring it back, so it is frozen, not abandoned.
   CLI uses a temporary login role). The three migrations were checked on
   2026-12-20 against a copy of the August schema in `postgres:16-alpine`:
   all re-runnable, and the Career rules hold (13 access checks).
+- **Supabase grants.** Since 2026-10-30 Supabase no longer opens new
+  `public` tables to the app on existing projects
+  (<https://supabase.com/changelog/45329>). Every migration that creates a
+  table must grant access itself, or the app gets "permission denied"; both
+  waiting migrations do since 2026-12-26. A plain `postgres:16-alpine`
+  container without `alter default privileges` reproduces the refusal.
 - **Supabase Storage policies.** An upload with `upsert: true` needs
   select, insert and update policies on `storage.objects`, and `remove()`
   needs select and delete. Without the select policy the upload is refused
