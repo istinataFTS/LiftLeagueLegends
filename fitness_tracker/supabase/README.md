@@ -63,6 +63,12 @@ CLI signs in with a temporary login role).
 
 Never deploy out of order.
 
+**A migration that creates a table must also grant access to it** (`grant
+select, … on table … to authenticated`, `grant all … to service_role`) next
+to its policies. Since 2026-10-30 Supabase no longer does this for new
+tables, and the app gets "permission denied" without it. See
+`20261219000000_career_basics.sql`.
+
 ## Old voice migrations
 
 Spec A deleted the four voice migrations from history instead of adding
