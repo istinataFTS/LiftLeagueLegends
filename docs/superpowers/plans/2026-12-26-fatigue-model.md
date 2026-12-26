@@ -95,6 +95,12 @@ The code in the repo is right where it differs from the listings below.
   settles on Home, and when Volume is switched back to Fatigue (the kept
   fatigue figure could be hours old). It isn't asked for while another
   Training page is open, nor while a load is already running.
+- **Task 12:** a change of a muscle's range alone now redraws the sheet (the
+  state compared only the muscle names). When the server refuses a change
+  because another phone already used this week's, the cubit fetches it, blocks
+  the muscle and says so. `finish()` replaces reading `changed` and closing:
+  it waits for a change still being saved, so closing the sheet early still
+  refreshes the figure.
 
 ---
 
