@@ -72,6 +72,12 @@ The code in the repo is right where it differs from the listings below.
   later: the due moment isn't a whole microsecond.
 - **Task 4:** each set's training day and each exercise's best before a day
   are worked out once, not per comparison.
+- **Task 5:** comparing reps with expected reps allows for binary rounding:
+  without it 30% of exact repeats (same weight, same reps) read as "short"
+  and never counted as a match.
+- **Task 5:** on a day with an adjustment between two sets, "was it ready"
+  includes that adjustment. The "warm-ups are not checks" test looks at the
+  time of its second set (it looked five minutes too early).
 
 ---
 
