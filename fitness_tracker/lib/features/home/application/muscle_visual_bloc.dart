@@ -58,6 +58,13 @@ class RefreshVisualsEvent extends MuscleVisualEvent {
   const RefreshVisualsEvent();
 }
 
+/// Reloads the fatigue view when it is five minutes old or more: fatigue
+/// changes by the hour. Sent when Home comes into view and when the app
+/// comes back to it; does nothing in the volume view.
+class RefreshIfStaleEvent extends MuscleVisualEvent {
+  const RefreshIfStaleEvent();
+}
+
 class ClearCacheEvent extends MuscleVisualEvent {
   const ClearCacheEvent();
 }
@@ -154,10 +161,14 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     on<ChangeModeEvent>(_onChangeMode);
     on<RefreshVisualsEvent>(_onRefreshVisuals);
     on<ClearCacheEvent>(_onClearCache);
+    on<RefreshIfStaleEvent>(_onRefreshIfStale);
   }
 
   final GetMuscleVisualData getMuscleVisualData;
   final AppSessionRepository appSessionRepository;
+
+  /// How old the fatigue view may be before it is computed again.
+  static const Duration _fatigueMaxAge = Duration(minutes: 5);
 
   final CurrentUserIdResolver _userIdResolver;
   final Clock _clock;
@@ -435,6 +446,18 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     );
   }
 
+  Future<void> _onRefreshIfStale(
+    RefreshIfStaleEvent event,
+    Emitter<MuscleVisualState> emit,
+  ) async {
+    if (_currentMode != MuscleMapMode.fatigue) return;
+    // A load already running will bring the current figure.
+    if (state is MuscleVisualLoading) return;
+    final String userId = await _resolveUserId();
+    if (_isCacheValid(TimePeriod.week, userId)) return;
+    await _onRefreshVisuals(const RefreshVisualsEvent(), emit);
+  }
+
   Future<void> _onClearCache(
     ClearCacheEvent event,
     Emitter<MuscleVisualState> emit,
@@ -448,18 +471,21 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     add(const RefreshVisualsEvent());
   }
 
-  /// Returns `true` when a cache entry exists for [period] scoped to
-  /// [userId]. Freshness is purely event-driven: the cache is invalidated
-  /// explicitly via [ClearCacheEvent] (dispatched on sync completion) and
-  /// [RefreshVisualsEvent] (dispatched after a local log). There is no TTL —
-  /// a time-based window let a background sync's rebuilt projection sit
-  /// unseen for up to the TTL duration, which is exactly the staleness this
-  /// removes. A separate entry per user prevents stale data from being
+  /// Returns `true` when a usable cache entry exists for [period] scoped to
+  /// [userId]. A separate entry per user prevents stale data from being
   /// served after a sign-out / sign-in switch.
+  ///
+  /// Volume only changes with the sets, so its entries stay until
+  /// [ClearCacheEvent] (dispatched on sync completion) or
+  /// [RefreshVisualsEvent] (dispatched after a local log) drops them. Those
+  /// drop the fatigue view ([TimePeriod.week]) too, but it also falls by the
+  /// hour, so its entry is good for [_fatigueMaxAge] only.
   bool _isCacheValid(TimePeriod period, String userId) {
     final (TimePeriod, String) key = (period, userId);
-
-    return _periodCache.containsKey(key) && _cacheTimestamps.containsKey(key);
+    final DateTime? loadedAt = _cacheTimestamps[key];
+    if (loadedAt == null || !_periodCache.containsKey(key)) return false;
+    return period != TimePeriod.week ||
+        _clock.now().difference(loadedAt) < _fatigueMaxAge;
   }
 
   @override

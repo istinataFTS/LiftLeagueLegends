@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/errors/failures.dart';
@@ -11,6 +13,8 @@ import 'package:fitness_tracker/domain/usecases/muscle_stimulus/get_muscle_visua
 import 'package:fitness_tracker/features/home/application/muscle_visual_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../../integration/support/fake_clock.dart';
 
 class MockGetMuscleVisualData extends Mock implements GetMuscleVisualData {}
 
@@ -59,13 +63,18 @@ TypeMatcher<MuscleVisualLoaded> _isLoaded({
 void main() {
   late MockGetMuscleVisualData mockGet;
   late MockAppSessionRepository mockSession;
+  late FakeClock clock;
 
   MuscleVisualBloc buildBloc() => MuscleVisualBloc(
     getMuscleVisualData: mockGet,
     appSessionRepository: mockSession,
+    clock: clock,
   );
 
+  setUpAll(() => registerFallbackValue(TimePeriod.week));
+
   setUp(() {
+    clock = FakeClock(DateTime(2026, 12, 25, 12));
     mockGet = MockGetMuscleVisualData();
     mockSession = MockAppSessionRepository();
 
@@ -416,6 +425,118 @@ void main() {
           _isLoaded(period: TimePeriod.week, mode: MuscleMapMode.fatigue),
         ],
         verify: (_) => verify(() => mockGet(TimePeriod.week)).called(2),
+      );
+    });
+
+    group('the fatigue view goes stale after 5 minutes', () {
+      Future<void> openThenWait(MuscleVisualBloc bloc, Duration wait) async {
+        bloc.add(const ChangeModeEvent(MuscleMapMode.fatigue));
+        await pumpEventQueue();
+        clock.advance(wait);
+      }
+
+      setUp(() {
+        when(
+          () => mockGet(any()),
+        ).thenAnswer((_) async => const Right(_weekData));
+      });
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'RefreshIfStaleEvent reloads it from 5 minutes on, keeping the '
+        'figure on screen',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          await openThenWait(bloc, const Duration(minutes: 5));
+          bloc.add(const RefreshIfStaleEvent());
+        },
+        expect: () => <dynamic>[
+          const MuscleVisualLoading(
+            TimePeriod.month,
+            mode: MuscleMapMode.fatigue,
+          ),
+          _isLoaded(period: TimePeriod.month, mode: MuscleMapMode.fatigue),
+          isA<MuscleVisualLoading>().having(
+            (MuscleVisualLoading s) => s.previousMuscleData,
+            'previousMuscleData',
+            _weekData,
+          ),
+          isA<MuscleVisualLoaded>().having(
+            (MuscleVisualLoaded s) => s.loadedAt,
+            'loadedAt',
+            DateTime(2026, 12, 25, 12, 5),
+          ),
+        ],
+        verify: (_) => verify(() => mockGet(TimePeriod.week)).called(2),
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'RefreshIfStaleEvent does nothing before that',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          await openThenWait(bloc, const Duration(minutes: 4, seconds: 59));
+          bloc.add(const RefreshIfStaleEvent());
+        },
+        verify: (_) => verify(() => mockGet(TimePeriod.week)).called(1),
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'RefreshIfStaleEvent does nothing in the volume view',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          bloc.add(const ChangePeriodEvent(TimePeriod.month));
+          await pumpEventQueue();
+          clock.advance(const Duration(hours: 1));
+          bloc.add(const RefreshIfStaleEvent());
+        },
+        verify: (_) {
+          verify(() => mockGet(TimePeriod.month)).called(1);
+          verifyNever(() => mockGet(TimePeriod.week));
+        },
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'RefreshIfStaleEvent does not start a second load over one running',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          final Completer<void> gate = Completer<void>();
+          when(() => mockGet(TimePeriod.week)).thenAnswer((_) async {
+            await gate.future;
+            return const Right(_weekData);
+          });
+          bloc.add(const ChangeModeEvent(MuscleMapMode.fatigue));
+          await pumpEventQueue();
+          bloc.add(const RefreshIfStaleEvent());
+          await pumpEventQueue();
+          gate.complete();
+        },
+        verify: (_) => verify(() => mockGet(TimePeriod.week)).called(1),
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'switching back to it from volume reloads it too',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          await openThenWait(bloc, Duration.zero);
+          bloc.add(const ChangeModeEvent(MuscleMapMode.volume));
+          await pumpEventQueue();
+          clock.advance(const Duration(hours: 3));
+          bloc.add(const ChangeModeEvent(MuscleMapMode.fatigue));
+        },
+        verify: (_) => verify(() => mockGet(TimePeriod.week)).called(2),
+      );
+
+      blocTest<MuscleVisualBloc, MuscleVisualState>(
+        'the volume view keeps its figure however old it is',
+        build: buildBloc,
+        act: (MuscleVisualBloc bloc) async {
+          bloc.add(const ChangeModeEvent(MuscleMapMode.volume));
+          await pumpEventQueue();
+          clock.advance(const Duration(hours: 3));
+          bloc.add(const ChangeModeEvent(MuscleMapMode.fatigue));
+          await pumpEventQueue();
+          bloc.add(const ChangeModeEvent(MuscleMapMode.volume));
+        },
+        verify: (_) => verify(() => mockGet(TimePeriod.month)).called(1),
       );
     });
 

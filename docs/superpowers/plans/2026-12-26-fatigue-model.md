@@ -91,6 +91,10 @@ The code in the repo is right where it differs from the listings below.
   and the rebuild test about "outputs unchanged by fatigue addition"; moved
   the 30% case in `muscle_visual_data_test.dart` to 20%. The fatigue chips on
   the Log tab read the same figure data, so they show the new model too.
+- **Task 11:** the figure is also refreshed when a swipe from the Game side
+  settles on Home, and when Volume is switched back to Fatigue (the kept
+  fatigue figure could be hours old). It isn't asked for while another
+  Training page is open, nor while a load is already running.
 
 ---
 
