@@ -81,6 +81,9 @@ The code in the repo is right where it differs from the listings below.
 - **Task 6:** an adjustment stamped later than the phone's clock counts as
   made now. The server stamps the time, so on a phone running a few seconds
   behind, a saved change would not have shown.
+- **Task 8:** a saved adjustment is reported as saved even when the phone
+  copy can't be read (it was reported as failed). The Supabase client sends
+  the order as `created_at.asc.nullslast`.
 
 ---
 

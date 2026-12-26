@@ -175,6 +175,7 @@ class AppSessionRepositoryImpl implements AppSessionRepository {
       await localDataSource.delete(_userKey);
       await localDataSource.delete(AppMetadataKeys.cachedUserProfile);
       await localDataSource.delete(AppMetadataKeys.cachedBodyWeight);
+      await localDataSource.delete(AppMetadataKeys.cachedFatigueAdjustments);
       await localDataSource.delete(_requiresInitialMigrationKey);
       await localDataSource.delete(_lastCloudSyncAtKey);
       await localDataSource.delete(AppMetadataKeys.currentAuthenticatedUserId);
