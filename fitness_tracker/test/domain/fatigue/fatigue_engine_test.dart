@@ -398,6 +398,51 @@ void main() {
     });
   });
 
+  test('the order the sets come in makes no difference', () {
+    final List<FatigueSet> sets = <FatigueSet>[
+      ...history(),
+      ...setsAt(day, 4),
+      ...setsAt(day.add(const Duration(days: 2)), 3),
+    ];
+    final DateTime now = day.add(const Duration(days: 3));
+    expect(chestAt(sets.reversed.toList(), now), chestAt(sets, now));
+  });
+
+  test('first day on an exercise: a light Warm-up set before the heavy one '
+      'counts nothing', () {
+    final FatigueSet heavy = bench(day, weight: 100);
+    final FatigueSet light = bench(
+      day.subtract(const Duration(minutes: 5)),
+      weight: 40,
+      intensity: 0,
+    );
+    expect(
+      chestAt(<FatigueSet>[light, heavy], day),
+      chestAt(<FatigueSet>[heavy], day),
+    );
+  });
+
+  test('a weighted best says nothing about bodyweight sets', () {
+    final FatigueSet bodyweight = bench(day, weight: 0, intensity: 0);
+    // Without its own history the bodyweight set counts as 2 reps left. Read
+    // against the 100 kg best it would have 100+ left and count nothing.
+    expect(
+      chestAt(<FatigueSet>[...history(), bodyweight], day).hoursUntilReady,
+      closeTo(Recovery.hours(dose: 0.65), 1e-6),
+    );
+  });
+
+  test('a muscle with a share of 0 was not worked', () {
+    final FatigueReport report = FatigueEngine.run(
+      sets: <FatigueSet>[
+        bench(day, shares: const <String, double>{'chest': 1.0, 'triceps': 0}),
+      ],
+      adjustments: const <FatigueAdjustment>[],
+      now: day,
+    );
+    expect(report.muscles['triceps']!.lastWorkedAt, isNull);
+  });
+
   test('a muscle trained only before the 180-day window reports nothing', () {
     final DateTime now = day.add(const Duration(days: 200));
     final MuscleFatigue chest = chestAt(<FatigueSet>[bench(day)], now);

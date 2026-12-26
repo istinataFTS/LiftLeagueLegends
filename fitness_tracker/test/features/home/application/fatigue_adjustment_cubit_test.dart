@@ -168,6 +168,55 @@ void main() {
     expect(cubit.state.isSaving, isFalse);
   });
 
+  test('a second try that works clears the message from the first', () async {
+    when(
+      () => repo.add('u1', muscle: 'chest', deltaPoints: 5),
+    ).thenAnswer((_) async => const Left(NetworkSyncFailure('offline')));
+    final FatigueAdjustmentCubit cubit = build();
+    await cubit.load();
+    await cubit.adjust('chest', 5);
+    expect(cubit.state.errorMessage, FatigueMessages.offline);
+
+    when(
+      () => repo.add('u1', muscle: 'chest', deltaPoints: 5),
+    ).thenAnswer((_) async => Right(saved(5)));
+    expect(await cubit.adjust('chest', 5), isTrue);
+    expect(cubit.state.errorMessage, isNull);
+  });
+
+  test('signed out while the sheet was open: not saved, and says so', () async {
+    final FatigueAdjustmentCubit cubit = build();
+    await cubit.load();
+    when(
+      () => session.getCurrentSession(),
+    ).thenAnswer((_) async => const Left(SessionLookupFailure()));
+
+    expect(await cubit.adjust('chest', 5), isFalse);
+    expect(cubit.state.errorMessage, FatigueMessages.saveFailed);
+    expect(cubit.state.isSaving, isFalse);
+  });
+
+  test('saved, but the answer was lost on a slow connection: shows it as '
+      'saved', () async {
+    when(
+      () => repo.add('u1', muscle: 'chest', deltaPoints: 5),
+    ).thenAnswer((_) async => const Left(NetworkSyncFailure('timed out')));
+    final FatigueAdjustmentCubit cubit = build();
+    await cubit.load();
+    when(
+      () => repo.fetch('u1'),
+    ).thenAnswer((_) async => Right(<FatigueAdjustment>[saved(5)]));
+    when(
+      () => getFatigue(),
+    ).thenAnswer((_) async => Right(report(35, adjustedAt: now)));
+
+    expect(await cubit.adjust('chest', 5), isTrue);
+    expect(cubit.state.errorMessage, isNull);
+    expect(cubit.state.changed, isTrue);
+    expect(cubit.state.isSaving, isFalse);
+    expect(cubit.state.report, report(35, adjustedAt: now));
+  });
+
   test('refused because another phone used this week\'s change: fetches it, '
       'blocks the muscle and says so', () async {
     when(
