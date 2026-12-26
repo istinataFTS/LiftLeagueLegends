@@ -207,57 +207,7 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     Emitter<MuscleVisualState> emit,
   ) async {
     _currentPeriod = event.period;
-
-    // Resolve userId upfront — required for the userId-scoped cache key and
-    // for forwarding to the use case.
-    final String userId = await _resolveUserId();
-
-    if (_isCacheValid(event.period, userId)) {
-      emit(
-        MuscleVisualLoaded(
-          muscleData: _periodCache[(event.period, userId)]!,
-          currentPeriod: event.period,
-          loadedAt: _cacheTimestamps[(event.period, userId)]!,
-          mode: _currentMode,
-        ),
-      );
-      return;
-    }
-
-    emit(
-      MuscleVisualLoading(
-        event.period,
-        mode: _currentMode,
-        previousMuscleData: _visibleMuscleData,
-      ),
-    );
-
-    final result = await getMuscleVisualData(event.period);
-
-    result.fold(
-      (failure) => emit(
-        MuscleVisualError(
-          message: failure.message,
-          period: event.period,
-          mode: _currentMode,
-        ),
-      ),
-      (visualData) {
-        final DateTime now = _clock.now();
-        final (TimePeriod, String) key = (event.period, userId);
-        _periodCache[key] = visualData;
-        _cacheTimestamps[key] = now;
-
-        emit(
-          MuscleVisualLoaded(
-            muscleData: visualData,
-            currentPeriod: event.period,
-            loadedAt: now,
-            mode: _currentMode,
-          ),
-        );
-      },
-    );
+    await _show(event.period, emit);
   }
 
   Future<void> _onChangePeriod(
@@ -275,63 +225,10 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     }
 
     _currentPeriod = event.newPeriod;
-
-    // Resolve userId upfront for the userId-scoped cache key.
-    final String userId = await _resolveUserId();
-
-    if (_isCacheValid(event.newPeriod, userId)) {
-      emit(
-        MuscleVisualLoaded(
-          muscleData: _periodCache[(event.newPeriod, userId)]!,
-          currentPeriod: event.newPeriod,
-          loadedAt: _cacheTimestamps[(event.newPeriod, userId)]!,
-          mode: _currentMode,
-        ),
-      );
-      return;
-    }
-
-    emit(
-      MuscleVisualLoading(
-        event.newPeriod,
-        mode: _currentMode,
-        previousMuscleData: _visibleMuscleData,
-      ),
-    );
-
-    final result = await getMuscleVisualData(event.newPeriod);
-
-    result.fold(
-      (failure) => emit(
-        MuscleVisualError(
-          message: failure.message,
-          period: event.newPeriod,
-          mode: _currentMode,
-        ),
-      ),
-      (visualData) {
-        final DateTime now = _clock.now();
-        final (TimePeriod, String) key = (event.newPeriod, userId);
-        _periodCache[key] = visualData;
-        _cacheTimestamps[key] = now;
-
-        emit(
-          MuscleVisualLoaded(
-            muscleData: visualData,
-            currentPeriod: event.newPeriod,
-            loadedAt: now,
-            mode: _currentMode,
-          ),
-        );
-      },
-    );
+    await _show(event.newPeriod, emit);
   }
 
   /// Switches between [MuscleMapMode.volume] and [MuscleMapMode.fatigue].
-  ///
-  /// Fatigue is always requested as [TimePeriod.week], whatever period is
-  /// selected: it answers "how tired are my muscles right now", not "how much
-  /// did I train this period".
   Future<void> _onChangeMode(
     ChangeModeEvent event,
     Emitter<MuscleVisualState> emit,
@@ -339,111 +236,18 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     // Same mode + already loaded → no-op (avoid unnecessary resolution).
     if (_currentMode == event.mode && state is MuscleVisualLoaded) return;
     _currentMode = event.mode;
-
-    // Fatigue ignores the selected period.
-    final TimePeriod periodToFetch = _currentMode == MuscleMapMode.fatigue
-        ? TimePeriod.week
-        : _currentPeriod;
-
-    // Resolve userId upfront for the userId-scoped cache key.
-    final String userId = await _resolveUserId();
-
-    if (_isCacheValid(periodToFetch, userId)) {
-      emit(
-        MuscleVisualLoaded(
-          muscleData: _periodCache[(periodToFetch, userId)]!,
-          currentPeriod: _currentPeriod,
-          loadedAt: _cacheTimestamps[(periodToFetch, userId)]!,
-          mode: _currentMode,
-        ),
-      );
-      return;
-    }
-
-    emit(
-      MuscleVisualLoading(
-        _currentPeriod,
-        mode: _currentMode,
-        previousMuscleData: _visibleMuscleData,
-      ),
-    );
-
-    final result = await getMuscleVisualData(periodToFetch);
-
-    result.fold(
-      (failure) => emit(
-        MuscleVisualError(
-          message: failure.message,
-          period: _currentPeriod,
-          mode: _currentMode,
-        ),
-      ),
-      (visualData) {
-        final DateTime now = _clock.now();
-        final (TimePeriod, String) key = (periodToFetch, userId);
-        _periodCache[key] = visualData;
-        _cacheTimestamps[key] = now;
-
-        emit(
-          MuscleVisualLoaded(
-            muscleData: visualData,
-            currentPeriod: _currentPeriod,
-            loadedAt: now,
-            mode: _currentMode,
-          ),
-        );
-      },
-    );
+    await _show(_periodToFetch, emit);
   }
 
   Future<void> _onRefreshVisuals(
     RefreshVisualsEvent event,
     Emitter<MuscleVisualState> emit,
   ) async {
-    final TimePeriod periodToRefresh = _currentMode == MuscleMapMode.fatigue
-        ? TimePeriod.week
-        : _currentPeriod;
-
-    // Resolve userId to correctly identify and remove the right cache entry.
-    final String userId = await _resolveUserId();
-    final (TimePeriod, String) cacheKey = (periodToRefresh, userId);
-
-    _periodCache.remove(cacheKey);
-    _cacheTimestamps.remove(cacheKey);
-
-    emit(
-      MuscleVisualLoading(
-        _currentPeriod,
-        mode: _currentMode,
-        previousMuscleData: _visibleMuscleData,
-      ),
-    );
-
-    final result = await getMuscleVisualData(periodToRefresh);
-
-    result.fold(
-      (failure) => emit(
-        MuscleVisualError(
-          message: failure.message,
-          period: _currentPeriod,
-          mode: _currentMode,
-        ),
-      ),
-      (visualData) {
-        final DateTime now = _clock.now();
-        _periodCache[cacheKey] = visualData;
-        _cacheTimestamps[cacheKey] = now;
-
-        emit(
-          MuscleVisualLoaded(
-            muscleData: visualData,
-            currentPeriod: _currentPeriod,
-            loadedAt: now,
-            mode: _currentMode,
-          ),
-        );
-      },
-    );
+    // Every view comes from the same sets, so the ones not on screen are out
+    // of date too.
+    _periodCache.clear();
+    _cacheTimestamps.clear();
+    await _show(_periodToFetch, emit);
   }
 
   Future<void> _onRefreshIfStale(
@@ -453,9 +257,73 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     if (_currentMode != MuscleMapMode.fatigue) return;
     // A load already running will bring the current figure.
     if (state is MuscleVisualLoading) return;
-    final String userId = await _resolveUserId();
-    if (_isCacheValid(TimePeriod.week, userId)) return;
-    await _onRefreshVisuals(const RefreshVisualsEvent(), emit);
+    await _show(TimePeriod.week, emit);
+  }
+
+  /// Fatigue is always requested as [TimePeriod.week], whatever period is
+  /// selected: it answers "how tired are my muscles right now", not "how much
+  /// did I train this period".
+  TimePeriod get _periodToFetch =>
+      _currentMode == MuscleMapMode.fatigue ? TimePeriod.week : _currentPeriod;
+
+  /// Counts the calls to [_show]. Events run side by side, so an older load
+  /// can finish last; only the newest may change the screen or the cache.
+  int _lastShow = 0;
+
+  /// Puts [period]'s figure on screen, from the cache when it is still good.
+  Future<void> _show(TimePeriod period, Emitter<MuscleVisualState> emit) async {
+    final int show = ++_lastShow;
+
+    // Required for the userId-scoped cache key.
+    final (TimePeriod, String) key = (period, await _resolveUserId());
+    if (show != _lastShow) return;
+
+    if (_isCacheValid(key)) {
+      emit(
+        MuscleVisualLoaded(
+          muscleData: _periodCache[key]!,
+          currentPeriod: _currentPeriod,
+          loadedAt: _cacheTimestamps[key]!,
+          mode: _currentMode,
+        ),
+      );
+      return;
+    }
+
+    emit(
+      MuscleVisualLoading(
+        _currentPeriod,
+        mode: _currentMode,
+        previousMuscleData: _visibleMuscleData,
+      ),
+    );
+
+    final result = await getMuscleVisualData(period);
+    if (show != _lastShow) return;
+
+    result.fold(
+      (failure) => emit(
+        MuscleVisualError(
+          message: failure.message,
+          period: _currentPeriod,
+          mode: _currentMode,
+        ),
+      ),
+      (visualData) {
+        final DateTime now = _clock.now();
+        _periodCache[key] = visualData;
+        _cacheTimestamps[key] = now;
+
+        emit(
+          MuscleVisualLoaded(
+            muscleData: visualData,
+            currentPeriod: _currentPeriod,
+            loadedAt: now,
+            mode: _currentMode,
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _onClearCache(
@@ -471,20 +339,19 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     add(const RefreshVisualsEvent());
   }
 
-  /// Returns `true` when a usable cache entry exists for [period] scoped to
-  /// [userId]. A separate entry per user prevents stale data from being
-  /// served after a sign-out / sign-in switch.
+  /// Returns `true` when a usable cache entry exists for [key]. A separate
+  /// entry per user prevents stale data from being served after a sign-out /
+  /// sign-in switch.
   ///
   /// Volume only changes with the sets, so its entries stay until
   /// [ClearCacheEvent] (dispatched on sync completion) or
   /// [RefreshVisualsEvent] (dispatched after a local log) drops them. Those
   /// drop the fatigue view ([TimePeriod.week]) too, but it also falls by the
   /// hour, so its entry is good for [_fatigueMaxAge] only.
-  bool _isCacheValid(TimePeriod period, String userId) {
-    final (TimePeriod, String) key = (period, userId);
+  bool _isCacheValid((TimePeriod, String) key) {
     final DateTime? loadedAt = _cacheTimestamps[key];
     if (loadedAt == null || !_periodCache.containsKey(key)) return false;
-    return period != TimePeriod.week ||
+    return key.$1 != TimePeriod.week ||
         _clock.now().difference(loadedAt) < _fatigueMaxAge;
   }
 

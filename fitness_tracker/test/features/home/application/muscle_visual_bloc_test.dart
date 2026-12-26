@@ -659,5 +659,54 @@ void main() {
         verify: (_) => verify(() => mockGet(TimePeriod.week)).called(1),
       );
     });
+
+    test('a slow fatigue reload that ends after a switch to volume does not '
+        'paint fatigue over it', () async {
+      final Completer<Either<Failure, Map<String, MuscleVisualData>>> slow =
+          Completer<Either<Failure, Map<String, MuscleVisualData>>>();
+      const Map<String, MuscleVisualData> volume = <String, MuscleVisualData>{};
+      when(() => mockGet(TimePeriod.week)).thenAnswer((_) => slow.future);
+      when(
+        () => mockGet(TimePeriod.month),
+      ).thenAnswer((_) async => const Right(volume));
+      final MuscleVisualBloc bloc = buildBloc();
+      addTearDown(bloc.close);
+
+      bloc.add(const RefreshVisualsEvent());
+      await pumpEventQueue();
+      bloc.add(const ChangeModeEvent(MuscleMapMode.volume));
+      await pumpEventQueue();
+      slow.complete(const Right(_weekData));
+      await pumpEventQueue();
+
+      expect(bloc.state, _isLoaded(period: TimePeriod.month, data: volume));
+    });
+
+    test('a set logged in one view shows in the other one too', () async {
+      when(
+        () => mockGet(any()),
+      ).thenAnswer((_) async => const Right(_weekData));
+      final MuscleVisualBloc bloc = buildBloc();
+      addTearDown(bloc.close);
+      Future<void> send(MuscleVisualEvent event) async {
+        bloc.add(event);
+        await pumpEventQueue();
+      }
+
+      await send(const RefreshVisualsEvent());
+      await send(const ChangeModeEvent(MuscleMapMode.volume));
+      clearInteractions(mockGet);
+
+      // Logged in the volume view; then on to fatigue and back.
+      await send(const RefreshVisualsEvent());
+      await send(const ChangeModeEvent(MuscleMapMode.fatigue));
+      verify(() => mockGet(TimePeriod.week)).called(1);
+
+      // Logged in the fatigue view.
+      await send(const RefreshVisualsEvent());
+      clearInteractions(mockGet);
+      await send(const ChangeModeEvent(MuscleMapMode.volume));
+      verify(() => mockGet(TimePeriod.month)).called(1);
+    });
   });
 }

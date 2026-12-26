@@ -571,6 +571,7 @@ void main() {
     );
 
     void showState(MuscleVisualState state) {
+      when(() => muscleVisualBloc.isClosed).thenReturn(false);
       when(() => muscleVisualBloc.state).thenReturn(state);
       whenListen<MuscleVisualState>(
         muscleVisualBloc,
@@ -750,6 +751,53 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+    });
+
+    testWidgets('a change saved while Home reloads behind the sheet still '
+        'refreshes the figure', (WidgetTester tester) async {
+      final StreamController<HomeState> home = StreamController<HomeState>();
+      addTearDown(home.close);
+      whenListen<HomeState>(
+        homeBloc,
+        home.stream,
+        initialState: homeBloc.state,
+      );
+      stubAdd(-5, Future<void>.value());
+      await openChest(tester);
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.pumpAndSettle();
+
+      home.add(const HomeLoading());
+      await tester.pump();
+      await tester.pump();
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+    });
+
+    testWidgets('sideways with larger text, the change dialog still '
+        'fits', (WidgetTester tester) async {
+      stubAdd(-5, Future<void>.value());
+      await openChest(tester);
+      tester.view.physicalSize = const Size(2400, 1080);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expectNoOverflow(tester);
+
+      await tester.ensureVisible(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.tap(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.pumpAndSettle();
+      verify(
+        () => adjustments.add('u1', muscle: 'chest', deltaPoints: -5),
+      ).called(1);
     });
 
     testWidgets('closing the sheet without a change leaves the figure alone', (
