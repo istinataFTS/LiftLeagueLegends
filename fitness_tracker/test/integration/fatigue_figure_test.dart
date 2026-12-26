@@ -48,19 +48,19 @@ class _Stimulus extends Mock implements MuscleStimulusRepository {}
 
 void main() {
   late InMemoryDbHarness db;
+  late WorkoutSetLocalDataSourceImpl setsLocal;
   late GetMuscleFatigue getFatigue;
   late GetMuscleVisualData visual;
-  final DateTime now = DateTime(2026, 12, 21, 15);
+  final DateTime now = DateTime(2026, 12, 21, 10);
 
   setUp(() async {
     db = await InMemoryDbHarness.open();
     final _Resolver resolver = _Resolver();
     when(() => resolver.resolve()).thenAnswer((_) async => 'u1');
-    final WorkoutSetLocalDataSourceImpl setsLocal =
-        WorkoutSetLocalDataSourceImpl(
-          databaseHelper: db.helper,
-          currentUserIdResolver: resolver,
-        );
+    setsLocal = WorkoutSetLocalDataSourceImpl(
+      databaseHelper: db.helper,
+      currentUserIdResolver: resolver,
+    );
     final ExerciseLocalDataSourceImpl exercisesLocal =
         ExerciseLocalDataSourceImpl(
           databaseHelper: db.helper,
@@ -144,8 +144,8 @@ void main() {
 
   test('a chest between 5% and 20% shows coloured on the figure, not '
       'grey', () async {
-    // One Max 90 × 8, the first chest set: new to it, 31 h of repair.
-    // 27 h later about 4 h are left — roughly 8%, so not ready.
+    // One Max 90 × 8, the player's first set in the app: 26 h of repair.
+    // 22 h later about 4 h are left — roughly 8%, so not ready.
     final double shown = (await getFatigue())
         .getOrElse(() => throw StateError('no report'))
         .muscles['chest']!
@@ -157,5 +157,32 @@ void main() {
     )).getOrElse(() => throw StateError('no figure'));
     expect(figure['chest']!.hasTrained, isTrue);
     expect(figure['chest']!.bucket, MuscleVisualBucket.light);
+  });
+
+  test('a player back after most of a year needs longer than a new '
+      'one', () async {
+    final double asNewPlayer = (await getFatigue())
+        .getOrElse(() => throw StateError('no report'))
+        .muscles['chest']!
+        .hoursUntilReady;
+    final DateTime before = DateTime(2026, 2, 1, 12);
+    await setsLocal.addSet(
+      WorkoutSet(
+        id: 's0',
+        ownerUserId: 'u1',
+        exerciseId: 'bench',
+        reps: 8,
+        weight: 90,
+        intensity: 5,
+        date: before,
+        createdAt: before,
+      ),
+    );
+    final double asComeback = (await getFatigue())
+        .getOrElse(() => throw StateError('no report'))
+        .muscles['chest']!
+        .hoursUntilReady;
+    // 31 h of repair instead of 26.
+    expect(asComeback - asNewPlayer, closeTo(5.2, 0.1));
   });
 }

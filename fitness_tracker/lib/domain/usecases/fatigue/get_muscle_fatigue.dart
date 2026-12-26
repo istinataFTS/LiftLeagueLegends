@@ -44,13 +44,19 @@ class GetMuscleFatigue {
 
   Future<Either<Failure, FatigueReport>> call() async {
     final DateTime now = _clock.now();
+    final DateTime readFrom = now.subtract(FatigueConstants.readWindow);
 
     final Either<Failure, List<WorkoutSet>> setsResult =
-        await workoutSetRepository.getSetsByDateRange(
-          now.subtract(FatigueConstants.readWindow),
-          now,
-        );
+        await workoutSetRepository.getSetsByDateRange(readFrom, now);
     if (setsResult.isLeft()) return Left(_failureOf(setsResult));
+    // One older set is enough to tell a comeback from a new player.
+    final Either<Failure, List<WorkoutSet>> olderResult =
+        await workoutSetRepository.getSetsByDateRange(
+          DateTime(1970),
+          readFrom,
+          limit: 1,
+        );
+    if (olderResult.isLeft()) return Left(_failureOf(olderResult));
     final Either<Failure, List<Exercise>> exercisesResult =
         await exerciseRepository.getAllExercises();
     if (exercisesResult.isLeft()) return Left(_failureOf(exercisesResult));
@@ -107,6 +113,7 @@ class GetMuscleFatigue {
         sets: fatigueSets,
         adjustments: await _adjustments(),
         now: now,
+        hasOlderSets: olderResult.getOrElse(() => <WorkoutSet>[]).isNotEmpty,
       ),
     );
   }

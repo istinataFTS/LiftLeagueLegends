@@ -1,4 +1,5 @@
 import 'package:fitness_tracker/domain/entities/fatigue_adjustment.dart';
+import 'package:fitness_tracker/domain/fatigue/fatigue_constants.dart';
 import 'package:fitness_tracker/domain/fatigue/fatigue_engine.dart';
 import 'package:fitness_tracker/domain/fatigue/fatigue_set.dart';
 import 'package:fitness_tracker/domain/fatigue/muscle_fatigue.dart';
@@ -152,11 +153,46 @@ void main() {
   });
 
   group('new to it', () {
-    test('no sets on the muscle in 8 weeks: × 1.5', () {
-      final List<FatigueSet> sets = <FatigueSet>[bench(day, intensity: 5)];
+    FatigueSet squat(int daysBefore) => bench(
+      day.subtract(Duration(days: daysBefore)),
+      exercise: 'squat',
+      shares: const <String, double>{'quads': 1.0},
+    );
+
+    test('a player new to the app: × 1.25, their past is unknown', () {
       expect(
-        chestAt(sets, day).hoursUntilReady,
-        closeTo(Recovery.hours(dose: 1.5, newToIt: true), 1e-6),
+        chestAt(<FatigueSet>[bench(day, intensity: 5)], day).hoursUntilReady,
+        closeTo(Recovery.hours(dose: 1.5) * 1.25, 1e-6),
+      );
+      // Logging for less than 8 weeks says nothing about the time before.
+      expect(
+        chestAt(<FatigueSet>[
+          squat(55),
+          bench(day, intensity: 5),
+        ], day).hoursUntilReady,
+        closeTo(Recovery.hours(dose: 1.5) * 1.25, 1e-6),
+      );
+    });
+
+    test('8 weeks of logging without the muscle: × 1.5', () {
+      expect(
+        chestAt(<FatigueSet>[
+          squat(57),
+          bench(day, intensity: 5),
+        ], day).hoursUntilReady,
+        closeTo(Recovery.hours(dose: 1.5) * 1.5, 1e-6),
+      );
+    });
+
+    test('back after a break longer than the sets read: × 1.5', () {
+      expect(
+        FatigueEngine.run(
+          sets: <FatigueSet>[bench(day, intensity: 5)],
+          hasOlderSets: true,
+          adjustments: const <FatigueAdjustment>[],
+          now: day,
+        ).muscles['chest']!.hoursUntilReady,
+        closeTo(Recovery.hours(dose: 1.5) * 1.5, 1e-6),
       );
     });
 
@@ -178,7 +214,7 @@ void main() {
       ];
       expect(
         chestAt(sets, day).hoursUntilReady,
-        closeTo(Recovery.hours(dose: 1.5, newToIt: true), 1e-6),
+        closeTo(Recovery.hours(dose: 1.5) * 1.5, 1e-6),
       );
     });
   });
@@ -200,11 +236,23 @@ void main() {
     );
     expect(
       report.muscles['hamstrings']!.hoursUntilReady,
-      closeTo(Recovery.hours(dose: 1.5 * 1.3, newToIt: true), 1e-6),
+      closeTo(
+        Recovery.hours(
+          dose: 1.5 * 1.3,
+          newToItFactor: FatigueConstants.unknownPastFactor,
+        ),
+        1e-6,
+      ),
     );
     expect(
       report.muscles['glutes']!.hoursUntilReady,
-      closeTo(Recovery.hours(dose: 0.75, newToIt: true), 1e-6),
+      closeTo(
+        Recovery.hours(
+          dose: 0.75,
+          newToItFactor: FatigueConstants.unknownPastFactor,
+        ),
+        1e-6,
+      ),
     );
   });
 

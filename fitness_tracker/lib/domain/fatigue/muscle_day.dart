@@ -32,8 +32,9 @@ class MuscleDay {
   static double _sum(Iterable<_SetDose> doses) =>
       doses.fold(0, (double sum, _SetDose d) => sum + d.dose);
 
-  /// No sets on this muscle in the 8 weeks before [day].
-  bool newToIt = false;
+  /// How much longer this day's recovery takes because the muscle had no
+  /// sets in the 8 weeks before [day]; 1 when it had some.
+  double newToItFactor = 1;
 
   /// The day's first set that can check recovery (design rule 6).
   RecoveryCheck? check;
@@ -66,7 +67,11 @@ class MuscleDays {
 
   /// Groups [sets] (sorted by `performedAt`) into muscle-days. A set's
   /// effort is judged against the exercise's history from earlier days.
-  static List<MuscleDay> build(List<FatigueSet> sets) {
+  /// [hasOlderSets]: the player also has sets from before [sets].
+  static List<MuscleDay> build(
+    List<FatigueSet> sets, {
+    bool hasOlderSets = false,
+  }) {
     final Map<String, List<_Capacity>> history = <String, List<_Capacity>>{};
     final Map<String, DateTime> lastDayByMuscle = <String, DateTime>{};
     final List<MuscleDay> result = <MuscleDay>[];
@@ -131,13 +136,20 @@ class MuscleDays {
         }
       }
 
+      final DateTime gapStart = _daysBefore(
+        day,
+        FatigueConstants.newToItGap.inDays,
+      );
+      final bool isPastKnown = hasOlderSets || days.first.isBefore(gapStart);
       for (final MuscleDay muscleDay in today.values) {
         final DateTime? previous = lastDayByMuscle[muscleDay.muscle];
-        muscleDay.newToIt =
-            previous == null ||
-            previous.isBefore(
-              _daysBefore(day, FatigueConstants.newToItGap.inDays),
-            );
+        final bool recentlyTrained =
+            previous != null && !previous.isBefore(gapStart);
+        muscleDay.newToItFactor = recentlyTrained
+            ? 1
+            : isPastKnown
+            ? FatigueConstants.newToItFactor
+            : FatigueConstants.unknownPastFactor;
         lastDayByMuscle[muscleDay.muscle] = day;
         result.add(muscleDay);
       }

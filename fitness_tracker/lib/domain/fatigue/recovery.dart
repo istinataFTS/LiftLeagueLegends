@@ -10,12 +10,12 @@ class Recovery {
   static double hours({
     required double dose,
     double speed = 1.0,
-    bool newToIt = false,
+    double newToItFactor = 1.0,
   }) {
     if (dose <= 0) return 0;
     return FatigueConstants.baseline *
         speed *
-        (newToIt ? FatigueConstants.newToItFactor : 1) *
+        newToItFactor *
         FatigueConstants.studyHoursCeiling *
         (1 - math.exp(-dose / FatigueConstants.doseScale));
   }

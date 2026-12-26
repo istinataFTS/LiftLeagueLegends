@@ -113,6 +113,9 @@ The code in the repo is right where it differs from the listings below.
   squeezed the muscle's name to one letter per line; the right side now drops
   under it. A change picked just before another phone's arrived was dropped
   in silence; the sheet now says why.
+- **New-to-it softened (asked by the user 2026-12-26, value ours):** × 1.25 instead of × 1.5 while
+  the player's log is shorter than 8 weeks; a known 8-week gap keeps × 1.5.
+  One extra read looks for any set older than the 270 days.
 - **Task 14:** the code map lists `app_metadata`, not the server table: its
   checker knows only the phone's tables.
 

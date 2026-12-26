@@ -116,7 +116,10 @@ isolation), which §5 covers.
 
 **For the model:** a "new to it" factor × 1.5 on a muscle's day when that
 muscle has no training in the last 8 weeks (new player, or back from a
-break).
+break). Softened to × 1.25 on 2026-12-26 when the player's log is too short
+to know: the studies are about people who really hadn't trained, and a new
+install doesn't say that. The 1.25 is a game choice halfway, not a measured
+number.
 
 ## 8. Training experience, age, sex
 

@@ -6,6 +6,7 @@ import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/fatigue_adjustment.dart';
 import 'package:fitness_tracker/domain/entities/muscle_factor.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
+import 'package:fitness_tracker/domain/fatigue/fatigue_constants.dart';
 import 'package:fitness_tracker/domain/fatigue/muscle_fatigue.dart';
 import 'package:fitness_tracker/domain/fatigue/recovery.dart';
 import 'package:fitness_tracker/domain/repositories/app_session_repository.dart';
@@ -70,6 +71,11 @@ void main() {
     clock: FakeClock(now),
   );
 
+  /// The sets from before the 270 days.
+  void stubOlder(List<WorkoutSet> list) => when(
+    () => sets.getSetsByDateRange(any(), any(), limit: 1),
+  ).thenAnswer((_) async => Right(list));
+
   setUp(() {
     sets = _Sets();
     exercises = _Exercises();
@@ -77,6 +83,7 @@ void main() {
     adjustments = _Adjustments();
     session = _Session();
     registerFallbackValue(DateTime(2026));
+    stubOlder(<WorkoutSet>[]);
     when(() => session.getCurrentSession()).thenAnswer(
       (_) async => Right(
         AppSession(
@@ -141,7 +148,14 @@ void main() {
           .muscles['chest']!;
       expect(
         chest.hoursUntilReady,
-        closeTo(Recovery.hours(dose: 1.5, newToIt: true) - 1, 1e-6),
+        closeTo(
+          Recovery.hours(
+                dose: 1.5,
+                newToItFactor: FatigueConstants.unknownPastFactor,
+              ) -
+              1,
+          1e-6,
+        ),
       );
     },
   );
@@ -162,7 +176,14 @@ void main() {
       expect(chest.lastWorkedAt, DateTime(2026, 12, 20, 12, 30));
       expect(
         chest.hoursUntilReady,
-        closeTo(Recovery.hours(dose: 1.5, newToIt: true) - 0.5, 1e-6),
+        closeTo(
+          Recovery.hours(
+                dose: 1.5,
+                newToItFactor: FatigueConstants.unknownPastFactor,
+              ) -
+              0.5,
+          1e-6,
+        ),
       );
     },
   );
@@ -190,6 +211,26 @@ void main() {
     expect(report.personalSpeed, greaterThan(1.09));
   });
 
+  test('back after more than 270 days off is a comeback, not a new '
+      'player', () async {
+    stubSets(<WorkoutSet>[set('bench', DateTime(2026, 12, 20, 12))]);
+    stubOlder(<WorkoutSet>[set('rdl', DateTime(2026, 1, 10, 12))]);
+    final MuscleFatigue chest = (await build()())
+        .getOrElse(() => throw 'failed')
+        .muscles['chest']!;
+    expect(
+      chest.hoursUntilReady,
+      closeTo(Recovery.hours(dose: 1.5) * 1.5 - 1, 1e-6),
+    );
+    verify(
+      () => sets.getSetsByDateRange(
+        any(),
+        now.subtract(const Duration(days: 270)),
+        limit: 1,
+      ),
+    ).called(1);
+  });
+
   test('deep-stretch exercises come from the exercise name', () async {
     stubSets(<WorkoutSet>[set('rdl', DateTime(2026, 12, 20, 12))]);
     final MuscleFatigue hamstrings = (await build()())
@@ -197,7 +238,14 @@ void main() {
         .muscles['hamstrings']!;
     expect(
       hamstrings.hoursUntilReady,
-      closeTo(Recovery.hours(dose: 1.5 * 1.3, newToIt: true) - 1, 1e-6),
+      closeTo(
+        Recovery.hours(
+              dose: 1.5 * 1.3,
+              newToItFactor: FatigueConstants.unknownPastFactor,
+            ) -
+            1,
+        1e-6,
+      ),
     );
   });
 

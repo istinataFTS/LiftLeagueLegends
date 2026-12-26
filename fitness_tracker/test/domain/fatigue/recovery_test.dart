@@ -30,7 +30,7 @@ void main() {
 
   test('speed and new-to-it multiply the hours', () {
     expect(
-      Recovery.hours(dose: 6, speed: 0.8, newToIt: true),
+      Recovery.hours(dose: 6, speed: 0.8, newToItFactor: 1.5),
       closeTo(Recovery.hours(dose: 6) * 0.8 * 1.5, 1e-9),
     );
   });

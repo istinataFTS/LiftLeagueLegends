@@ -87,8 +87,12 @@ Each muscle's day total `D` is the sum of its set doses that day.
   and no stress (user's choice, 2026-12-25; §9).
 - **110 × (1 − e^(−D/8))** — calibrated to the studies (§13): more sets add
   less time each, and one day's work alone can't exceed about 4.6 days.
-- **New-to-it × 1.5** when the muscle has no sets in the 8 weeks before this
-  day (new player, comeback; §7). Otherwise × 1.
+- **New-to-it** when the muscle has no sets in the 8 weeks before this day
+  (§7): **× 1.5** if the player's log goes back further than those 8 weeks
+  (a comeback, or a muscle they never train); **× 1.25** if it doesn't,
+  because the app can't tell a beginner from someone who trained for years
+  before installing it (the user asked for softer than × 1.5 for everyone,
+  2026-12-26; the 1.25 is our pick). Otherwise × 1.
 - **Personal speed** — 1.0 to start; see rule 6.
 
 With speed 1.0: 1 hard set 14 h · 3 hard sets 38 h · 3 sets to failure 52 h ·
@@ -191,7 +195,9 @@ when the figure needs it (no stored fatigue): replaying the last **180 days**
 of sets from a fresh state (speed 1.0, nothing owed) gives the same answer on
 any device, and the server can run the same rules in step 5. It reads 90 more
 days before that window, used only to look things up (estimated maxes,
-new-to-it), so the first weeks of the window aren't treated as new.
+new-to-it), so the first weeks of the window aren't treated as new. It also
+checks whether any set is older than that, so a player back after most of a
+year counts as a comeback, not as new to the app.
 
 - `lib/domain/fatigue/` — new: the rules above as plain Dart, no Flutter or
   database: set dose, effort estimate, training day, recovery hours, the
@@ -250,7 +256,7 @@ checked to fail without its fix.
   "easy" labels); a 01:00 set belongs to the previous day; stacking;
   a day that recovers within 24 h never piles up, four Max sets a day
   (dose 6) reach overreached on day 3 and stay; the slow part is exactly 5% at the recovery time; the quick part
-  never blocks readiness; new-to-it after 8 weeks; each personal-speed case
+  never blocks readiness; new-to-it after 8 weeks (known break, and new to the app); each personal-speed case
   (slower, faster, no change, limits, beginner, drift, adjustments don't
   teach); adjustment rules (range, once a week, 7 days since last set,
   clamps, "ready at once").
