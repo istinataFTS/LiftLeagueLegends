@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
+import 'package:equatable/equatable.dart';
+
 import 'fatigue_constants.dart';
 import 'muscle_fatigue.dart';
 
 enum AdjustmentBlock { notTrainedRecently, usedRecently, nothingToChange }
 
 /// What a manual adjustment may do to one muscle now (design rule 5).
-class AdjustmentOption {
+class AdjustmentOption extends Equatable {
   const AdjustmentOption.allowed({
     required this.maxRemove,
     required this.maxAdd,
@@ -30,6 +32,9 @@ class AdjustmentOption {
 
   bool allows(int delta) =>
       isAllowed && delta != 0 && delta >= -maxRemove && delta <= maxAdd;
+
+  @override
+  List<Object?> get props => <Object?>[maxRemove, maxAdd, block, nextAllowedAt];
 }
 
 class AdjustmentRules {
