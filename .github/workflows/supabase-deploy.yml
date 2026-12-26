@@ -36,7 +36,7 @@ jobs:
       SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
       DRY_RUN: ${{ inputs.dry_run }}
       REVERT_VERSIONS: ${{ inputs.revert_versions }}
-      REF_NAME: ${{ github.ref_name }}
+      REF: ${{ github.ref }}
     steps:
       - uses: actions/checkout@v4
 
@@ -61,13 +61,23 @@ jobs:
           if [ -z "$SUPABASE_DB_PASSWORD" ]; then
             echo "::notice::SUPABASE_DB_PASSWORD is not set; using a temporary login role."
           fi
-          if [ "$DRY_RUN" != "true" ] && [ "$REF_NAME" != "main" ]; then
-            echo "::error::A real push runs from main only (this run is on $REF_NAME). Tick dry run, or run it from main."
+          # The full ref: a tag named "main" must not pass for the branch.
+          if [ "$DRY_RUN" != "true" ] && [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::A real push runs from the main branch only (this run is on $REF). Tick dry run, or run it from main."
             failed=1
           fi
           if [ -n "$REVERT_VERSIONS" ] && ! [[ "$REVERT_VERSIONS" =~ ^[0-9]{14}( [0-9]{14})*$ ]]; then
             echo "::error::revert_versions must be 14-digit migration versions separated by single spaces."
             failed=1
+          else
+            # Dropping a version whose file is still here would make the push
+            # run that migration a second time.
+            for version in $REVERT_VERSIONS; do
+              if compgen -G "supabase/migrations/${version}_*.sql" > /dev/null; then
+                echo "::error::$version still has a file in supabase/migrations, so it can't be dropped from the history."
+                failed=1
+              fi
+            done
           fi
           exit $failed
 
@@ -86,16 +96,23 @@ jobs:
 
       # A dry run can't edit the remote history, so it stands in empty files
       # for the versions a real push would drop: the preview then lists
-      # exactly what that push would apply. A version missing from the
-      # remote history shows up as a pending *_reverted_stub.sql.
+      # exactly what that push would apply. Only for versions still in the
+      # remote history: a real push has nothing to drop for the others, and
+      # a file for one older than the last live migration makes `db push` stop.
       - name: Stand in for versions to drop (dry run only)
         if: ${{ inputs.revert_versions != '' && inputs.dry_run }}
         run: |
+          history="$(supabase migration list --remote --output-format json)"
+          remote="$(jq -er '.migrations | map(.remote) | join(" ")' <<< "$history")"
           for version in $REVERT_VERSIONS; do
+            if [[ " $remote " != *" $version "* ]]; then
+              echo "::notice::$version is not in the remote history; nothing to drop."
+              continue
+            fi
             echo "-- dry-run stand-in: the real push drops $version from the remote history" \
               > "supabase/migrations/${version}_reverted_stub.sql"
+            echo "::notice::Previewing as if $version were dropped from the remote history."
           done
-          echo "::notice::Previewing as if $REVERT_VERSIONS were dropped from the remote history."
 
       - name: Preview migrations
         if: ${{ inputs.dry_run }}

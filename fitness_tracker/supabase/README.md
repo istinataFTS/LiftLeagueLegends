@@ -59,7 +59,10 @@ CLI signs in with a temporary login role).
    remote migration history and the migrations a push would apply. A dry
    run may start from any branch.
 2. Read the log, then run it again from `main` with dry run unticked. A
-   real push refuses to start from any other branch.
+   real push refuses to start from any other branch or from a tag.
+
+A dry run shows the migrations of the branch it ran on, so do the last one
+before a push from `main`.
 
 Never deploy out of order.
 
@@ -81,9 +84,11 @@ workflow's `revert_versions` input:
 20260507000000 20260511000000 20260527000000 20260625000000
 ```
 
-A dry run then previews the push as if they were gone; a real push drops
-them from `supabase_migrations.schema_migrations` (no schema change) before
-applying the rest. By hand, the same is:
+A dry run then previews the push as if they were gone, and skips any that
+already are; a real push drops them from
+`supabase_migrations.schema_migrations` (no schema change) before applying
+the rest. Only a version with no file in `migrations/` can go in the list.
+By hand, the same is:
 
 ```sh
 supabase migration repair 20260507000000 20260511000000 20260527000000 20260625000000 \
