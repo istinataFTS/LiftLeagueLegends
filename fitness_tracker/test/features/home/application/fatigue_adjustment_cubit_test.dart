@@ -218,6 +218,19 @@ void main() {
     expect(cubit.isClosed, isTrue);
   });
 
+  test('a change from another phone, found when the sheet opened, counts as '
+      'a change for the figure behind it', () async {
+    int reads = 0;
+    when(() => getFatigue()).thenAnswer(
+      (_) async =>
+          Right(reads++ == 0 ? report(30) : report(20, adjustedAt: now)),
+    );
+    final FatigueAdjustmentCubit cubit = build();
+    await cubit.load();
+
+    expect(await cubit.finish(), isTrue);
+  });
+
   test('closing the sheet without a change reports none', () async {
     final FatigueAdjustmentCubit cubit = build();
     await cubit.load();

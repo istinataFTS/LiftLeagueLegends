@@ -100,7 +100,8 @@ The code in the repo is right where it differs from the listings below.
   because another phone already used this week's, the cubit fetches it, blocks
   the muscle and says so. `finish()` replaces reading `changed` and closing:
   it waits for a change still being saved, so closing the sheet early still
-  refreshes the figure.
+  refreshes the figure. A change from another phone that comes in while the
+  sheet is open refreshes the figure too.
 - **Task 13:** the change preview uses the percentage the list shows
   (`AdjustmentRules.shownAfter`); the listing used the repair part alone, so
   on a training day the list and the dialog would have disagreed.
@@ -108,6 +109,8 @@ The code in the repo is right where it differs from the listings below.
   percentage, "again" shows the date (a week later is the same weekday), a
   save in progress says so, and the button has the toggle's height so the
   figure keeps its size.
+- **Task 14:** the code map lists `app_metadata`, not the server table: its
+  checker knows only the phone's tables.
 
 ---
 

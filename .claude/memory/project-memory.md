@@ -43,18 +43,22 @@ far is in the appendix of
    "Supabase deploys" under Gotchas) before the build goes on the phone, or
    the Game side can't save a weight;
 3. split in two (2026-12-20):
-   - **3a, new fatigue model** — branch `feat/fatigue-model` (based on
-     `fix/supabase-deploy-workflow`). Research
+   - **3a, new fatigue model** — **built 2026-12-26** on branch
+     `feat/fatigue-model` (based on `fix/supabase-deploy-workflow`), not
+     pushed, not on the phone yet. Research
      `docs/superpowers/specs/2026-12-25-fatigue-model-research.md`, spec
-     `docs/superpowers/specs/2026-12-25-fatigue-model-design.md`: per-set
-     dose from effort (reps left, judged against your own history), reps,
-     deep-stretch exercises; recovery hours that land on 5% exactly; 10%
-     baseline (the user lowered it from 15–20% on 2026-12-25); overreached at
-     100%; manual adjustment saved on the server; the app learns each
-     player's recovery speed within 0.8×–1.5× (natural lifters only).
-     **Plan** `docs/superpowers/plans/2026-12-26-fatigue-model.md`
-     (14 tasks, committed `cf0ce45`, not started): execute it **inline**
-     — the user forbids subagent-driven execution;
+     `docs/superpowers/specs/2026-12-25-fatigue-model-design.md`, plan
+     `docs/superpowers/plans/2026-12-26-fatigue-model.md` (its "Changes made
+     while building" lists where the code differs). Fatigue is worked out on
+     demand from the sets (`lib/domain/fatigue/`); nothing is stored. The
+     Adjust button on the Home figure saves to a new server table, so **the
+     migration `20261225000000_fatigue_adjustments.sql` must be live before
+     the build goes on the phone** (without it only saving a change fails).
+     Still to do, each on the user's go: push and merge the deploy fix; dry
+     run, then real deploy of both migrations; rebase, push and PR this
+     branch; release APK. Then check on the phone: the figure's colours after
+     a logged session, the Adjust sheet (ranges, a save, "Used · again …"),
+     the offline message, and the figure after reopening the app hours later;
    - **3b, gyms** — every set stored with its gym; gyms from OpenStreetMap
      copied to our server, players can create a missing gym and pin it on
      the map; machine and cable history per gym, free weights shared;
