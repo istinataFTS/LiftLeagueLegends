@@ -8,6 +8,20 @@ import 'recovery.dart';
 /// fade after it, and the quick part (design rule 4). Moves forward in
 /// time only.
 class MuscleTrack {
+  MuscleTrack();
+
+  /// A copy that can move on without touching [other].
+  MuscleTrack.from(MuscleTrack other)
+    : _left = other._left,
+      _at = other._at,
+      _readyAt = other._readyAt,
+      _fadeFrom = other._fadeFrom,
+      _quick = other._quick,
+      _quickAt = other._quickAt,
+      _overreached = other._overreached,
+      lastWorkedAt = other.lastWorkedAt,
+      lastAdjustedAt = other.lastAdjustedAt;
+
   double _left = 0;
   DateTime? _at;
   DateTime? _readyAt;
@@ -75,17 +89,18 @@ class MuscleTrack {
     _at = t;
   }
 
-  /// A training day ended at [at] and needs [hours] of repair.
+  /// A training day ended at [at] and needs [hours] of repair. Points
+  /// taken off during the day can leave nothing to repair.
   void addTraining(DateTime at, double hours) {
     final double before = slowAt(at);
     final double quickLeft = quickAt(at);
     _advance(at);
-    _left += hours;
+    _left = math.max(0.0, _left + hours);
     if (_left > FatigueConstants.hoursAtFull) {
       _left = FatigueConstants.hoursAtFull;
       _overreached = true;
     }
-    _readyAt = null;
+    _readyAt = _left > 0 ? null : at;
     _fadeFrom = FatigueConstants.readyPercent;
     _quick =
         quickLeft +

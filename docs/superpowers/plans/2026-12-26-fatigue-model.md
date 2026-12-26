@@ -59,6 +59,19 @@ The code in the repo is right where it differs from the listings below.
   day → the time it was logged; logged later → noon.
 - **Task 1:** the 70%-of-top-set warm-up line allows for binary rounding
   (0.7 × 90 is 62.99999999999999, so 63 kg read as a work set).
+- **Task 4:** an adjustment made between two of a muscle's sets on one
+  training day (chest in the morning, −10 at noon, chest in the evening)
+  was lost: the day's whole dose lands at its last set, so at noon there was
+  nothing to take it from. Its hours are now worked out on the day so far
+  and added when the day ends. An adjustment at the very moment of the last
+  set acts on that set too.
+- **Task 4:** sets that count at the same moment (several added for a past
+  day all count at noon) keep the caller's order, so every device picks the
+  same "first" set; the use case sorts them by when they were logged.
+- **Task 4:** the test for "ready exactly when due" looks one microsecond
+  later: the due moment isn't a whole microsecond.
+- **Task 4:** each set's training day and each exercise's best before a day
+  are worked out once, not per comparison.
 
 ---
 
