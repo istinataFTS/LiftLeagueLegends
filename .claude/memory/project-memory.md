@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-25.
+machines. Last updated: 2026-12-26.
 
 ## Working with the user
 
@@ -51,7 +51,10 @@ far is in the appendix of
      deep-stretch exercises; recovery hours that land on 5% exactly; 10%
      baseline (the user lowered it from 15–20% on 2026-12-25); overreached at
      100%; manual adjustment saved on the server; the app learns each
-     player's recovery speed within 0.8×–1.5× (natural lifters only);
+     player's recovery speed within 0.8×–1.5× (natural lifters only).
+     **Plan** `docs/superpowers/plans/2026-12-26-fatigue-model.md`
+     (14 tasks, committed `cf0ce45`, not started): execute it **inline**
+     — the user forbids subagent-driven execution;
    - **3b, gyms** — every set stored with its gym; gyms from OpenStreetMap
      copied to our server, players can create a missing gym and pin it on
      the map; machine and cable history per gym, free weights shared;
