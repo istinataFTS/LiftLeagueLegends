@@ -18,10 +18,12 @@ class FatigueEngine {
 
   /// Sets with the same [FatigueSet.performedAt] (several added for a past
   /// day all count at noon) keep the order they have in [sets].
+  /// [hasOlderSets]: the player also has sets from before [sets].
   static FatigueReport run({
     required List<FatigueSet> sets,
     required List<FatigueAdjustment> adjustments,
     required DateTime now,
+    bool hasOlderSets = false,
   }) {
     final List<(int, FatigueSet)> ordered =
         <(int, FatigueSet)>[
@@ -36,7 +38,10 @@ class FatigueEngine {
     ];
     final DateTime replayStart = now.subtract(FatigueConstants.replayWindow);
 
-    final List<MuscleDay> days = MuscleDays.build(done);
+    final List<MuscleDay> days = MuscleDays.build(
+      done,
+      hasOlderSets: hasOlderSets,
+    );
     final List<_Event> events = <_Event>[
       for (final MuscleDay day in days)
         if (!day.lastAt.isBefore(replayStart)) ...<_Event>[
@@ -92,7 +97,7 @@ class FatigueEngine {
                 Recovery.hours(
                   dose: part.dose,
                   speed: speed.valueAt(part.lastAt),
-                  newToIt: day.newToIt,
+                  newToItFactor: day.newToItFactor,
                 ),
               );
             final double before = soFar.hoursLeftAt(event.at);
@@ -107,7 +112,7 @@ class FatigueEngine {
             Recovery.hours(
                   dose: day.dose,
                   speed: speed.valueAt(event.at),
-                  newToIt: day.newToIt,
+                  newToItFactor: day.newToItFactor,
                 ) +
                 (adjustedHours[day] ?? 0),
           );

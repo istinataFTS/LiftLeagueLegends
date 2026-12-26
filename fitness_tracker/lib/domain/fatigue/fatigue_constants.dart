@@ -50,7 +50,13 @@ class FatigueConstants {
   /// 10% slower than perfect sleep, food and no stress (user, 2026-12-25).
   static const double baseline = 1.1;
 
+  /// No sets on the muscle for [newToItGap], known from the player's log.
   static const double newToItFactor = 1.5;
+
+  /// The muscle has no sets either, but the player's log is shorter than
+  /// [newToItGap]: a beginner, or someone who trained before the app. Half
+  /// the extra: the user asked for softer (2026-12-26); 1.25 is our pick.
+  static const double unknownPastFactor = 1.25;
   static const Duration newToItGap = Duration(days: 56);
 
   // ── What the figure shows (§10) ──────────────────────────────────────

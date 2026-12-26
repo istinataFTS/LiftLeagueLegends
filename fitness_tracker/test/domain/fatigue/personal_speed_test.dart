@@ -1,4 +1,5 @@
 import 'package:fitness_tracker/domain/entities/fatigue_adjustment.dart';
+import 'package:fitness_tracker/domain/fatigue/fatigue_constants.dart';
 import 'package:fitness_tracker/domain/fatigue/fatigue_engine.dart';
 import 'package:fitness_tracker/domain/fatigue/fatigue_set.dart';
 import 'package:fitness_tracker/domain/fatigue/personal_speed.dart';
@@ -97,7 +98,14 @@ void main() {
           adjustments: const <FatigueAdjustment>[],
           now: day,
         ).muscles['chest']!.hoursUntilReady,
-        closeTo(Recovery.hours(dose: dose, speed: 1.10, newToIt: true), 1e-6),
+        closeTo(
+          Recovery.hours(
+            dose: dose,
+            speed: 1.10,
+            newToItFactor: FatigueConstants.newToItFactor,
+          ),
+          1e-6,
+        ),
       );
     });
 
