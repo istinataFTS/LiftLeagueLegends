@@ -189,23 +189,26 @@ class _MuscleRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
+        // Side by side when both fit; at large text sizes the right side
+        // drops under the name instead of squeezing it.
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
           children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    MuscleStimulus.getDisplayName(fatigue.muscle),
-                    style: LiftText.titleMedium.copyWith(
-                      color: LiftColors.textPrimary,
-                    ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  MuscleStimulus.getDisplayName(fatigue.muscle),
+                  style: LiftText.titleMedium.copyWith(
+                    color: LiftColors.textPrimary,
                   ),
-                  Text(_status, style: dim),
-                ],
-              ),
+                ),
+                Text(_status, style: dim),
+              ],
             ),
-            const SizedBox(width: 12),
             if (option.isAllowed)
               TextButton(
                 key: AdjustFatigueSheet.changeKey(fatigue.muscle),

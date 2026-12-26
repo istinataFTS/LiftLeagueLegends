@@ -20,8 +20,8 @@ class FatigueMessages {
 
   static const String offline = "You're offline — connect to change fatigue.";
   static const String saveFailed = "Couldn't save the change. Try again.";
-  static const String usedElsewhere =
-      'Not saved: this muscle was already changed this week on another phone.';
+  static const String usedThisWeek =
+      'Not saved: this muscle was already changed this week.';
 }
 
 class FatigueAdjustmentState extends Equatable {
@@ -106,10 +106,11 @@ class FatigueAdjustmentCubit extends Cubit<FatigueAdjustmentState> {
   /// otherwise [FatigueAdjustmentState.errorMessage] says why.
   Future<bool> adjust(String muscle, int deltaPoints) async {
     final AdjustmentOption? option = state.options[muscle];
-    if (isClosed ||
-        state.isSaving ||
-        option == null ||
-        !option.allows(deltaPoints)) {
+    if (isClosed || state.isSaving || option == null) return false;
+    if (!option.allows(deltaPoints)) {
+      // The range moved while the player was picking: another phone's change
+      // arrived.
+      emit(state.copyWith(errorMessage: _refusal(muscle)));
       return false;
     }
     emit(state.copyWith(isSaving: true, clearErrorMessage: true));
@@ -159,13 +160,16 @@ class FatigueAdjustmentCubit extends Cubit<FatigueAdjustmentState> {
       // The server allows one change a week; another phone may have made it.
       await _fetchAndReload(userId);
       if (isClosed) return false;
-      message = state.options[muscle]?.block == AdjustmentBlock.usedRecently
-          ? FatigueMessages.usedElsewhere
-          : FatigueMessages.saveFailed;
+      message = _refusal(muscle);
     }
     emit(state.copyWith(isSaving: false, errorMessage: message));
     return false;
   }
+
+  String _refusal(String muscle) =>
+      state.options[muscle]?.block == AdjustmentBlock.usedRecently
+      ? FatigueMessages.usedThisWeek
+      : FatigueMessages.saveFailed;
 
   Future<void> _fetchAndReload(String userId) async {
     final Either<Failure, List<FatigueAdjustment>> fetched = await _repository
