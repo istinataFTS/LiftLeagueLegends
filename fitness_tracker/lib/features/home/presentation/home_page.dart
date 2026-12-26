@@ -114,11 +114,14 @@ class HomePage extends StatelessWidget {
                     context.read<MuscleVisualBloc>().add(ChangeModeEvent(mode));
                   },
                   onAdjustFatigue: () async {
+                    // Read before the wait: Home may be rebuilt behind the
+                    // sheet, and the figure must still be refreshed.
+                    final MuscleVisualBloc figure = context
+                        .read<MuscleVisualBloc>();
                     final bool changed = await AdjustFatigueSheet.show(context);
-                    if (!changed || !context.mounted) return;
-                    context.read<MuscleVisualBloc>().add(
-                      const RefreshVisualsEvent(),
-                    );
+                    if (changed && !figure.isClosed) {
+                      figure.add(const RefreshVisualsEvent());
+                    }
                   },
                 );
               },

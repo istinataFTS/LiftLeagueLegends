@@ -268,6 +268,8 @@ class _AdjustDialogState extends State<_AdjustDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // A phone held sideways is too short for it, more so with large text.
+      scrollable: true,
       title: Text(MuscleStimulus.getDisplayName(widget.fatigue.muscle)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
