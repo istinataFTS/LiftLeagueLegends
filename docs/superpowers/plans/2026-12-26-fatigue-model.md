@@ -32,7 +32,8 @@ mocktail + bloc_test, sqflite (ffi in tests), supabase_flutter, Postgres 16
 - 100% = 121 h left; ready = slow part ≤ 5%; fade 5% → 0% over 6 h; quick
   part = half the day's slow-part rise, gone in 12 h.
 - Training day 04:00–04:00 local; a set stored at local midnight counts as
-  done at noon that day.
+  done when it was logged if that was the same day, else at noon that day
+  (see "Changes made while building").
 - Personal speed 0.8–1.5; slower +0.10, faster −0.05; half-life 14 days;
   no "faster" in the first 60 days after the player's first set in the
   270 days read; manual adjustments never change it.
@@ -47,6 +48,17 @@ mocktail + bloc_test, sqflite (ffi in tests), supabase_flutter, Postgres 16
 - Before every commit: `dart format lib test`, `flutter analyze
   --no-fatal-infos`, `dart run tool/check_conventions.dart` (read its last
   line), and the task's tests.
+
+## Changes made while building
+
+The code in the repo is right where it differs from the listings below.
+
+- **Task 1:** `TrainingDay.performedAt(stored, {createdAt})`. History stores
+  a set added for *today* at midnight too; counting it at noon would put it
+  in the future all morning, and the figure would ignore it. Logged the same
+  day → the time it was logged; logged later → noon.
+- **Task 1:** the 70%-of-top-set warm-up line allows for binary rounding
+  (0.7 × 90 is 62.99999999999999, so 63 kg read as a work set).
 
 ---
 
