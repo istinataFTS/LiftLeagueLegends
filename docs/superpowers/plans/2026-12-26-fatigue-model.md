@@ -116,6 +116,12 @@ The code in the repo is right where it differs from the listings below.
 - **New-to-it softened (asked by the user 2026-12-26, value ours):** × 1.25 instead of × 1.5 while
   the player's log is shorter than 8 weeks; a known 8-week gap keeps × 1.5.
   One extra read looks for any set older than the 270 days.
+- **Second review (2026-12-26):** the migration grants the app access to its
+  table (Supabase stopped doing that by default on 2026-10-30). The figure
+  ignores a load that a newer one replaced, and a logged set drops every
+  stored view, not only the one on screen. The change dialog scrolls. The
+  rules were compared with a second version written from the design: 20,711
+  results on random and steady logs, no difference.
 - **Task 14:** the code map lists `app_metadata`, not the server table: its
   checker knows only the phone's tables.
 
