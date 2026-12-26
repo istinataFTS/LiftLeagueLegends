@@ -125,7 +125,7 @@ class SeedExerciseFactors {
       }
 
       // Name-normalized lookup — tolerates "Sit Ups" vs "Sit-ups" etc.
-      // See [ExerciseMuscleFactorsData._normalizeName].
+      // See [ExerciseMuscleFactorsData.normalizeName].
       final factorsData = ExerciseMuscleFactorsData.getFactorsForExercise(
         exercise.name,
       );
