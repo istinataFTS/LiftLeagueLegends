@@ -24,8 +24,8 @@ class AdjustFatigueSheet extends StatelessWidget {
   static Key stepKey(int step) => ValueKey<String>('adjust_fatigue_step_$step');
   static const Key saveKey = ValueKey<String>('adjust_fatigue_save');
 
-  /// Opens the sheet; true when an adjustment was saved. Waits for one still
-  /// being saved when the sheet closes.
+  /// Opens the sheet; true when the figure behind it needs a refresh. Waits
+  /// for a change still being saved when the sheet closes.
   static Future<bool> show(BuildContext context) async {
     final FatigueAdjustmentCubit cubit = di.sl<FatigueAdjustmentCubit>();
     unawaited(cubit.load());

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dartz/dartz.dart' show Either;
 import 'package:equatable/equatable.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/errors/failures.dart';
@@ -39,7 +40,8 @@ class FatigueAdjustmentState extends Equatable {
   final bool isSaving;
   final String? errorMessage;
 
-  /// An adjustment was saved while the sheet was open.
+  /// An adjustment was saved, or one from another phone came in, while the
+  /// sheet was open: the figure behind it is out of date.
   final bool changed;
 
   FatigueAdjustmentState copyWith({
@@ -117,7 +119,7 @@ class FatigueAdjustmentCubit extends Cubit<FatigueAdjustmentState> {
   }
 
   /// The sheet closed: waits for a change still being saved, closes the
-  /// cubit, and returns whether anything was saved while it was open.
+  /// cubit, and returns [FatigueAdjustmentState.changed].
   Future<bool> finish() async {
     await _saving;
     final bool changed = state.changed;
@@ -169,8 +171,17 @@ class FatigueAdjustmentCubit extends Cubit<FatigueAdjustmentState> {
     final Either<Failure, List<FatigueAdjustment>> fetched = await _repository
         .fetch(userId);
     if (isClosed || fetched.isLeft()) return;
+    final Map<String, DateTime?> before = _lastAdjusted;
     await _reload();
+    if (isClosed || before.isEmpty) return;
+    if (!mapEquals(before, _lastAdjusted)) emit(state.copyWith(changed: true));
   }
+
+  Map<String, DateTime?> get _lastAdjusted => <String, DateTime?>{
+    for (final MuscleFatigue m
+        in state.report?.muscles.values ?? const <MuscleFatigue>[])
+      m.muscle: m.lastAdjustedAt,
+  };
 
   Future<void> _reload() async {
     final Either<Failure, FatigueReport> result = await _getMuscleFatigue();

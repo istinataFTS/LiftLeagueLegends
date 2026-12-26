@@ -124,8 +124,9 @@ The figure's colours change so every not-ready muscle is visible: grey at
 ### 5. Manual adjustment
 
 A button on the figure (fatigue view) opens a sheet listing every muscle with
-its fatigue now, "ready in X h" or "Ready", "Overreached" when it is, and the
-change it allows:
+its fatigue now, "ready in X h" or "Ready", "Overreached" when it is. The
+limits are at the top; "Change" on a muscle opens the exact range it allows
+now, with a preview of the result:
 
 - add up to **+20** or remove up to **−10** percentage points, in whole points;
 - once every **7 days** per muscle (rolling);
@@ -136,8 +137,8 @@ change it allows:
 
 An adjustment changes that muscle's slow part at the moment it is made
 (1 point ≈ 1.27 h) and nothing else. It does **not** teach the app anything
-(rule 6). A muscle that can't be adjusted says why ("used — again Tue",
-"not trained in the last 7 days").
+(rule 6). A muscle that can't be adjusted says why ("Used · again Tue,
+Mar 24", "Not trained in 7 days").
 
 Adjustments are saved on the server (needs a connection, like body weight)
 so later competitions can trust them; the phone keeps a copy so the figure
@@ -233,8 +234,10 @@ new-to-it), so the first weeks of the window aren't treated as new.
 ### Refreshing
 
 The figure already reloads after a set is added, edited or deleted and after
-a sync. It also needs to move with time: reload when Home becomes visible
-and when the app resumes (fatigue changes by the hour). No timers.
+a sync. It also needs to move with time: when it is 5 minutes old or more it
+reloads as Home becomes visible (from the bar or a swipe back from the Game),
+when the app resumes on Home, and when Volume is switched back to Fatigue
+(fatigue changes by the hour). No timers.
 
 ## Testing
 
