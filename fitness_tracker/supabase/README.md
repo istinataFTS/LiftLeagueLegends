@@ -24,9 +24,13 @@ hand. The last version with the voice bot is the `voice-frozen` tag.
 
 ## First-time setup
 
+The deploy workflow pins Supabase CLI **3.7.0**. From v3 on, `db push`,
+`migration list` and `migration repair` act on the **local** database unless
+you pass `--remote`.
+
 ```sh
 supabase login
-supabase link --project-ref <your-project-ref>
+supabase link <your-project-ref>
 ```
 
 ## Local development
@@ -34,8 +38,9 @@ supabase link --project-ref <your-project-ref>
 Run from the `fitness_tracker/` directory:
 
 ```sh
-supabase start    # starts the local Postgres + Supabase stack
-supabase db push  # applies pending migrations to the linked project
+supabase start             # starts the local Postgres + Supabase stack
+supabase db push           # applies pending migrations to the local stack
+supabase db push --remote  # applies them to the linked (live) project
 ```
 
 Nothing in this directory needs its own `.env.local` or secrets anymore —
@@ -46,20 +51,48 @@ friends), which no longer exist in this repo.
 
 Deploys are manual: trigger the `Supabase Deploy` GitHub Action
 (`workflow_dispatch`, defined at `.github/workflows/supabase-deploy.yml` in
-the repo root) to push pending migrations to the linked project. Review the
-pending migrations first — never deploy out of order.
+the repo root). It needs the repository secrets `SUPABASE_ACCESS_TOKEN` and
+`SUPABASE_PROJECT_REF`; `SUPABASE_DB_PASSWORD` is optional (without it the
+CLI signs in with a temporary login role).
+
+1. Run it with **dry run** ticked (the default). It prints the local and
+   remote migration history and the migrations a push would apply. A dry
+   run may start from any branch.
+2. Read the log, then run it again from `main` with dry run unticked. A
+   real push refuses to start from any other branch or from a tag.
+
+A dry run shows the migrations of the branch it ran on, so do the last one
+before a push from `main`.
+
+Never deploy out of order.
+
+**A migration that creates a table must also grant access to it** (`grant
+select, … on table … to authenticated`, `grant all … to service_role`) next
+to its policies. Since 2026-10-30 Supabase no longer does this for new
+tables, and the app gets "permission denied" without it. See
+`20261219000000_career_basics.sql`.
 
 ## Old voice migrations
 
 Spec A deleted the four voice migrations from history instead of adding
-reverting ones. If `supabase db push` complains about remote versions with
-no local migration file, mark them reverted:
+reverting ones, but the live project's history still lists them (#203
+baselined all six migrations there with `migration repair`). Until they are
+dropped from that history, `db push` refuses to run. Put them in the
+workflow's `revert_versions` input:
+
+```
+20260507000000 20260511000000 20260527000000 20260625000000
+```
+
+A dry run then previews the push as if they were gone, and skips any that
+already are; a real push drops them from
+`supabase_migrations.schema_migrations` (no schema change) before applying
+the rest. Only a version with no file in `migrations/` can go in the list.
+By hand, the same is:
 
 ```sh
-supabase migration repair --status reverted 20260507000000
-supabase migration repair --status reverted 20260511000000
-supabase migration repair --status reverted 20260527000000
-supabase migration repair --status reverted 20260625000000
+supabase migration repair 20260507000000 20260511000000 20260527000000 20260625000000 \
+  --status reverted --remote
 ```
 
 ## One-off maintenance scripts

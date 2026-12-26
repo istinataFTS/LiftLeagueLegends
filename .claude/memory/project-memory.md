@@ -2,7 +2,7 @@
 
 Claude's own memory stays on the machine it was written on. This file holds
 what a new session needs to pick up the work. Update it before switching
-machines. Last updated: 2026-12-19.
+machines. Last updated: 2026-12-20.
 
 ## Working with the user
 
@@ -33,15 +33,16 @@ The app is becoming a competitive points game. Every rule agreed in chat so
 far is in the appendix of
 `docs/superpowers/specs/2026-12-18-game-shell-design.md`. Build order:
 1. game interface shell (#224, merged 2026-12-19 as `ce5ec98`);
-2. profile basics, built as the **Career** tab (branch `feat/career-basics`,
-   spec `docs/superpowers/specs/2026-12-19-career-basics-design.md`): body
-   weight gate (60 days), profile photo, PRs (Chest = bench or incline
+2. profile basics, built as the **Career** tab (#225, merged 2026-12-20 as
+   `891fe0d`; spec `docs/superpowers/specs/2026-12-19-career-basics-design.md`):
+   body weight gate (60 days), profile photo, PRs (Chest = bench or incline
    dumbbell press at 0.75), username search, other players' Careers, empty
    honors wall. **Its Supabase migration
    (`fitness_tracker/supabase/migrations/20261219000000_career_basics.sql`)
-   must be deployed with the manual Supabase Deploy workflow before the build
-   goes on the phone**, or the Game side can't save a weight;
-3. new fatigue model (the per-set formula is parked for research);
+   is not live yet**: it goes out through the Supabase Deploy workflow (see
+   "Supabase deploys" under Gotchas) before the build goes on the phone, or
+   the Game side can't save a weight;
+3. new fatigue model (next; research done 2026-12-20, design in progress);
 4. set classification, scoring and loadouts for one player;
 5. parties, matchmaking and two-week competitions on the server;
 6. global leaderboards and six-month seasons.
@@ -50,8 +51,8 @@ Still open: when hidden points are revealed, and the trainers' bonuses.
 
 ## Where the work stands
 
-**`main` has everything up to the game shell (#224, `ce5ec98`).** Step 2
-(Career) is on `feat/career-basics`. Older history: #220
+**`main` has everything up to Career (#225, `891fe0d`).** The game shell
+is #224 (`ce5ec98`). Older history: #220
 (`feat/offline-first-startup`) was squash-merged on 2026-12-13 as `cd6a2ff`.
 It carries #221 (squash `2546872`) and #222, so `main` now has:
 
@@ -76,8 +77,9 @@ It carries #221 (squash `2546872`) and #222, so `main` now has:
   kept-alive tabs, and `CatchUpToTodayEvent` moves them to the new day
   (`KNOWN_ISSUES.md` `kept-alive-log-tabs-must-not-cache-today`).
 
-The phone has the release build from `c288492` (same app code as `main`),
-installed 2026-12-08. CI on `cd6a2ff` passed on 2026-12-13.
+The phone still has the release build from `c288492` (installed
+2026-12-08), from before the game interface; the Career build goes on once
+its migration is live. CI on `cd6a2ff` passed on 2026-12-13.
 
 Branch new work from an up-to-date `main` (`git checkout main && git pull`).
 Every other branch on GitHub is merged: through its own PR, or (for
@@ -198,6 +200,18 @@ bring it back, so it is frozen, not abandoned.
 
 ## Gotchas
 
+- **Supabase deploys.** The Supabase Deploy workflow never succeeded before
+  2026-12-20 (4 runs, all failed at or before "Link project"; logs expired).
+  It now pins CLI 3.7.0: from v3, `db push` without `--remote` targets a
+  *local* database and its confirmation defaults to No (`--yes` needed in
+  CI). The live project's migration history still lists the four deleted
+  voice migrations (#203 baselined them), so the first push needs
+  `revert_versions` = `20260507000000 20260511000000 20260527000000
+  20260625000000`. Run a dry run first; real pushes run from `main` only.
+  `SUPABASE_DB_PASSWORD` was added on 2026-12-20 (optional: without it the
+  CLI uses a temporary login role). The three migrations were checked on
+  2026-12-20 against a copy of the August schema in `postgres:16-alpine`:
+  all re-runnable, and the Career rules hold (13 access checks).
 - **Supabase Storage policies.** An upload with `upsert: true` needs
   select, insert and update policies on `storage.objects`, and `remove()`
   needs select and delete. Without the select policy the upload is refused
