@@ -7,6 +7,7 @@ import '../core/auth/auth_session_service_impl.dart';
 import '../core/session/session_sync_service.dart';
 import '../core/session/session_sync_service_impl.dart';
 import '../core/sync/hooks/account_catalog_provision_hook.dart';
+import '../core/sync/hooks/fatigue_adjustment_refresh_hook.dart';
 import '../core/sync/hooks/muscle_factor_heal_hook.dart';
 import '../core/sync/hooks/muscle_stimulus_rebuild_hook.dart';
 import '../core/sync/initial_cloud_migration_coordinator.dart';
@@ -25,11 +26,13 @@ import '../data/sync/exercise_sync_coordinator.dart';
 import '../data/sync/meal_sync_coordinator.dart';
 import '../data/sync/nutrition_log_sync_coordinator.dart';
 import '../data/sync/workout_set_sync_coordinator.dart';
+import '../domain/repositories/fatigue_adjustment_repository.dart';
 import '../domain/repositories/user_profile_repository.dart';
 import '../features/home/application/home_bloc.dart';
 import '../features/home/application/usecases/load_home_dashboard_data.dart';
 import 'modules/register_core_module.dart';
 import 'modules/register_exercises_module.dart';
+import 'modules/register_fatigue_module.dart';
 import 'modules/register_history_module.dart';
 import 'modules/register_game_module.dart';
 import 'modules/register_meals_nutrition_module.dart';
@@ -56,6 +59,7 @@ Future<void> init({
   registerExercisesModule(sl);
   registerMealsNutritionModule(sl);
   registerMuscleStimulusModule(sl);
+  registerFatigueModule(sl);
   registerMuscleLoadModule(sl);
   registerHistoryModule(sl);
   registerGameModule(sl);
@@ -169,9 +173,10 @@ void _registerAppComposition(GetIt sl) {
   );
 
   // Hook order matters and is strictly: catalog provision → factor heal →
-  // stimulus rebuild. Provisioning must run first so the account owns its
-  // exercises before factors (keyed by exercise id) are healed, which in
-  // turn must precede the stimulus rebuild that reads those factors.
+  // stimulus rebuild → fatigue adjustment refresh. Provisioning must run
+  // first so the account owns its exercises before factors (keyed by
+  // exercise id) are healed, which in turn must precede the stimulus rebuild
+  // that reads those factors. The refresh depends on none of them.
   sl.registerLazySingleton<List<PostSyncHook>>(
     () => <PostSyncHook>[
       AccountCatalogProvisionHook(
@@ -181,6 +186,9 @@ void _registerAppComposition(GetIt sl) {
       MuscleFactorHealHook(seedExerciseFactors: sl<SeedExerciseFactors>()),
       MuscleStimulusRebuildHook(
         rebuild: sl<RebuildMuscleStimulusFromWorkoutHistory>(),
+      ),
+      FatigueAdjustmentRefreshHook(
+        repository: sl<FatigueAdjustmentRepository>(),
       ),
     ],
   );

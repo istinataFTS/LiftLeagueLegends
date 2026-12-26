@@ -84,6 +84,9 @@ The code in the repo is right where it differs from the listings below.
 - **Task 8:** a saved adjustment is reported as saved even when the phone
   copy can't be read (it was reported as failed). The Supabase client sends
   the order as `created_at.asc.nullslast`.
+- **Task 9:** the figure's integration test is added in Task 10, where it
+  first compiles, so this commit passes the analyzer. Added a test that the
+  app's own wiring builds the report and runs the refresh after every sync.
 
 ---
 
