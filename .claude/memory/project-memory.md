@@ -44,8 +44,8 @@ far is in the appendix of
    the Game side can't save a weight;
 3. split in two (2026-12-20):
    - **3a, new fatigue model** — **built 2026-12-26** on branch
-     `feat/fatigue-model` (based on `fix/supabase-deploy-workflow`), not
-     pushed, not on the phone yet. Research
+     `feat/fatigue-model` (based on `fix/supabase-deploy-workflow`),
+     pushed with a PR each, not merged, not on the phone yet. Research
      `docs/superpowers/specs/2026-12-25-fatigue-model-research.md`, spec
      `docs/superpowers/specs/2026-12-25-fatigue-model-design.md`, plan
      `docs/superpowers/plans/2026-12-26-fatigue-model.md` (its "Changes made
@@ -54,7 +54,7 @@ far is in the appendix of
      Adjust button on the Home figure saves to a new server table, so **the
      migration `20261225000000_fatigue_adjustments.sql` must be live before
      the build goes on the phone** (without it only saving a change fails).
-     Still to do, each on the user's go: push, PR and merge the deploy fix,
+     Still to do, each on the user's go: merge the deploy fix's PR,
      then this branch; dry run, then real deploy of both migrations (a real
      deploy runs from `main` only, so both must be merged first); release
      APK. Then check on the phone: the figure's colours after
