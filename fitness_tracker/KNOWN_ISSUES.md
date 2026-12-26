@@ -570,12 +570,14 @@ Two vocabulary mismatches existed in parallel:
 
 v26 migration (`lib/data/datasources/local/database_helper.dart`) canonicalises all existing `exercise_muscle_factors.muscle_group` and `exercises.muscle_groups` rows to the 18-key canonical taxonomy via `canonicalizeMuscleKey` (`lib/core/constants/legacy_muscle_group_map.dart`), collapses duplicate rows per `(exercise_id, canonical_key)` with MAX factor, and clears `muscle_stimulus` for a full rebuild. All write paths — the edit dialog chip list, `SyncExerciseMuscleFactors`, and seed data — now use only the 18 canonical keys. The canonical-key invariant: every value in `exercise_muscle_factors.muscle_group` and `muscle_stimulus.muscle_group` must be a member of `MuscleStimulus.allMuscleGroups` (18 keys). For bodyweight sets, `effectiveLoad = weight + bodyweightRepLoad` (25 kg constant in `MuscleStimulus.bodyweightRepLoad`) is substituted consistently in both `fatigueGain` and `dailyVolume`; a v27 logic migration triggers a one-time rebuild so the new formula applies to past sets.
 
+Since 2026-12-26 fatigue no longer comes from `muscle_stimulus`: `fatigueGain` is gone, and `GetMuscleFatigue` computes it from the sets. It folds every key through `LegacyMuscleGroupMap.canonicalizeMuscleKey`, and judges bodyweight sets by reps. `effectiveLoad` now feeds volume only.
+
 **References**
 
 - `lib/core/constants/legacy_muscle_group_map.dart` — `legacyToCanonical` map and `canonicalizeMuscleKey` helper
 - `lib/core/constants/muscle_stimulus_constants.dart` — 18 canonical keys and `bodyweightRepLoad` constant
 - `lib/data/datasources/local/database_helper.dart` — v26 taxonomy migration, v27 rebuild trigger
-- `lib/domain/entities/stimulus_calculation_rules.dart` — `fatigueGain` and `dailyVolume` with `effectiveLoad`
+- `lib/domain/entities/stimulus_calculation_rules.dart` — `effectiveLoad` (used by `dailyVolume`)
 - `test/data/datasources/local/database_helper_v26_migration_test.dart` — taxonomy migration coverage
 - `test/core/constants/legacy_muscle_group_map_test.dart` — full key-coverage and idempotency tests
 - PR `#180` — A1: canonical constants + legacy map

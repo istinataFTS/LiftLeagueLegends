@@ -5,11 +5,11 @@ import '../post_sync_hook.dart';
 /// Rebuilds the per-day `muscle_stimulus` projection for the current user
 /// after every successful sync run.
 ///
-/// The 2D muscle map and fatigue widgets read exclusively from
-/// `muscle_stimulus`; a freshly-pulled workout set stays invisible to the
-/// UI until this projection is regenerated. The hook must run after
-/// [MuscleFactorHealHook] so that any freshly-pulled exercises already
-/// have factors by the time the projection is built.
+/// The 2D muscle map's volume view reads exclusively from `muscle_stimulus`;
+/// a freshly-pulled workout set stays invisible to it until this projection
+/// is regenerated. (Fatigue is computed from the sets themselves.) The hook
+/// must run after [MuscleFactorHealHook] so that any freshly-pulled
+/// exercises already have factors by the time the projection is built.
 ///
 /// Why always-run (no [triggeringFeatures] gating): stale rows can end up
 /// in `muscle_stimulus` from prior sessions (historic bug where factors
