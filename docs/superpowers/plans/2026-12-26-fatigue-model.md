@@ -101,6 +101,13 @@ The code in the repo is right where it differs from the listings below.
   the muscle and says so. `finish()` replaces reading `changed` and closing:
   it waits for a change still being saved, so closing the sheet early still
   refreshes the figure.
+- **Task 13:** the change preview uses the percentage the list shows
+  (`AdjustmentRules.shownAfter`); the listing used the repair part alone, so
+  on a training day the list and the dialog would have disagreed.
+  `MuscleFatigue` carries `quickPercent` for it. Rows always show the
+  percentage, "again" shows the date (a week later is the same weekday), a
+  save in progress says so, and the button has the toggle's height so the
+  figure keeps its size.
 
 ---
 

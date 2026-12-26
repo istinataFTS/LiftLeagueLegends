@@ -1,22 +1,32 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:dartz/dartz.dart' show Left, Right;
 import 'package:fitness_tracker/app/app.dart';
+import 'package:fitness_tracker/core/constants/muscle_stimulus_constants.dart';
+import 'package:fitness_tracker/core/errors/sync_failures.dart';
 import 'package:fitness_tracker/core/session/session_sync_service.dart';
 import 'package:fitness_tracker/core/themes/lift_theme.dart';
 import 'package:fitness_tracker/domain/entities/app_session.dart';
 import 'package:fitness_tracker/domain/entities/app_settings.dart';
 import 'package:fitness_tracker/domain/entities/app_user.dart';
+import 'package:fitness_tracker/domain/entities/fatigue_adjustment.dart';
 import 'package:fitness_tracker/domain/entities/muscle_visual_data.dart';
 import 'package:fitness_tracker/domain/entities/nutrition_log.dart';
 import 'package:fitness_tracker/domain/entities/time_period.dart';
 import 'package:fitness_tracker/domain/entities/user_profile.dart';
+import 'package:fitness_tracker/domain/fatigue/muscle_fatigue.dart';
 import 'package:fitness_tracker/domain/muscle_visual/muscle_visual_contract.dart';
+import 'package:fitness_tracker/domain/repositories/app_session_repository.dart';
+import 'package:fitness_tracker/domain/repositories/fatigue_adjustment_repository.dart';
+import 'package:fitness_tracker/domain/usecases/fatigue/get_muscle_fatigue.dart';
+import 'package:fitness_tracker/features/home/application/fatigue_adjustment_cubit.dart';
 import 'package:fitness_tracker/features/home/application/home_bloc.dart';
 import 'package:fitness_tracker/features/home/application/models/home_dashboard_data.dart';
 import 'package:fitness_tracker/features/home/application/muscle_visual_bloc.dart';
 import 'package:fitness_tracker/features/home/presentation/home_page.dart';
 import 'package:fitness_tracker/features/home/presentation/home_page_keys.dart';
+import 'package:fitness_tracker/features/home/presentation/widgets/adjust_fatigue_sheet.dart';
 import 'package:fitness_tracker/features/home/presentation/widgets/period_selector_widget.dart';
 import 'package:fitness_tracker/features/profile/application/profile_cubit.dart';
 import 'package:fitness_tracker/injection/injection_container.dart' as di;
@@ -37,6 +47,13 @@ class MockProfileCubit extends MockCubit<ProfileState>
     implements ProfileCubit {}
 
 class MockSessionSyncService extends Mock implements SessionSyncService {}
+
+class MockAppSessionRepository extends Mock implements AppSessionRepository {}
+
+class MockFatigueAdjustmentRepository extends Mock
+    implements FatigueAdjustmentRepository {}
+
+class MockGetMuscleFatigue extends Mock implements GetMuscleFatigue {}
 
 ProfileState _authedProfileState({String displayName = 'Marin'}) =>
     ProfileState(
@@ -508,5 +525,326 @@ void main() {
 
     verify(() => homeBloc.add(const RefreshHomeDataEvent())).called(1);
     verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+  });
+
+  group('Adjust fatigue', () {
+    late MockGetMuscleFatigue getFatigue;
+    late MockFatigueAdjustmentRepository adjustments;
+
+    final MuscleVisualLoaded fatigueState = MuscleVisualLoaded(
+      muscleData: loadedMuscleState.muscleData,
+      currentPeriod: TimePeriod.month,
+      loadedAt: now,
+      mode: MuscleMapMode.fatigue,
+    );
+
+    FatigueReport report(
+      double chest, {
+      double quick = 0,
+      DateTime? adjustedAt,
+      bool overreached = false,
+      double speed = 0.92,
+    }) => FatigueReport(
+      at: now,
+      personalSpeed: speed,
+      muscles: <String, MuscleFatigue>{
+        for (final String muscle in MuscleStimulus.allMuscleGroups)
+          muscle: muscle == 'chest'
+              ? MuscleFatigue(
+                  muscle: muscle,
+                  shownPercent: chest + quick,
+                  slowPercent: chest,
+                  quickPercent: quick,
+                  hoursUntilReady: 29.2,
+                  isOverreached: overreached,
+                  lastWorkedAt: now.subtract(const Duration(days: 1)),
+                  lastAdjustedAt: adjustedAt,
+                )
+              : MuscleFatigue(
+                  muscle: muscle,
+                  shownPercent: 0,
+                  slowPercent: 0,
+                  hoursUntilReady: 0,
+                  isOverreached: false,
+                ),
+      },
+    );
+
+    void showState(MuscleVisualState state) {
+      when(() => muscleVisualBloc.state).thenReturn(state);
+      whenListen<MuscleVisualState>(
+        muscleVisualBloc,
+        const Stream<MuscleVisualState>.empty(),
+        initialState: state,
+      );
+    }
+
+    void stubAdd(int delta, Future<void> server) {
+      when(
+        () => adjustments.add('u1', muscle: 'chest', deltaPoints: delta),
+      ).thenAnswer((_) async {
+        await server;
+        return Right(
+          FatigueAdjustment(
+            id: 'a',
+            muscle: 'chest',
+            deltaPoints: delta,
+            createdAt: now,
+          ),
+        );
+      });
+    }
+
+    setUp(() async {
+      getFatigue = MockGetMuscleFatigue();
+      adjustments = MockFatigueAdjustmentRepository();
+      when(() => getFatigue()).thenAnswer((_) async => Right(report(30)));
+      when(
+        () => adjustments.fetch('u1'),
+      ).thenAnswer((_) async => const Right(<FatigueAdjustment>[]));
+      final MockAppSessionRepository sessions = MockAppSessionRepository();
+      when(
+        () => sessions.getCurrentSession(),
+      ).thenAnswer((_) async => Right(_authedProfileState().session!));
+      if (di.sl.isRegistered<FatigueAdjustmentCubit>()) {
+        await di.sl.unregister<FatigueAdjustmentCubit>();
+      }
+      di.sl.registerFactory<FatigueAdjustmentCubit>(
+        () => FatigueAdjustmentCubit(
+          sessionRepository: sessions,
+          repository: adjustments,
+          getMuscleFatigue: getFatigue,
+        ),
+      );
+      showState(fatigueState);
+    });
+
+    tearDown(() async {
+      if (di.sl.isRegistered<FatigueAdjustmentCubit>()) {
+        await di.sl.unregister<FatigueAdjustmentCubit>();
+      }
+    });
+
+    Future<void> scrollTo(WidgetTester tester, String muscle) =>
+        tester.scrollUntilVisible(
+          find.byKey(AdjustFatigueSheet.rowKey(muscle)),
+          100,
+          scrollable: find.descendant(
+            of: find.byType(AdjustFatigueSheet),
+            matching: find.byType(Scrollable),
+          ),
+        );
+
+    Future<void> openSheet(WidgetTester tester) async {
+      await pumpAtPhoneWidth(tester, buildSubject());
+      await tester.tap(find.byKey(HomePageKeys.adjustFatigueButtonKey));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openChest(WidgetTester tester) async {
+      await openSheet(tester);
+      await scrollTo(tester, 'chest');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(AdjustFatigueSheet.changeKey('chest')));
+      await tester.pumpAndSettle();
+    }
+
+    Finder inRow(String muscle, String text) => find.descendant(
+      of: find.byKey(AdjustFatigueSheet.rowKey(muscle)),
+      matching: find.text(text),
+    );
+
+    testWidgets("the sheet lists every muscle with its state, the player's "
+        "speed, and why a muscle can't change", (WidgetTester tester) async {
+      await openSheet(tester);
+
+      expect(find.text('You recover 8% faster than average'), findsOneWidget);
+      for (final String muscle in MuscleStimulus.allMuscleGroups) {
+        await scrollTo(tester, muscle);
+        final bool isChest = muscle == 'chest';
+        expect(
+          inRow(muscle, isChest ? '30% · ready in 30 h' : '0% · Ready'),
+          findsOneWidget,
+        );
+        expect(
+          inRow(muscle, 'Not trained in 7 days'),
+          isChest ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byKey(AdjustFatigueSheet.changeKey(muscle)),
+          isChest ? findsOneWidget : findsNothing,
+        );
+      }
+      expectNoOverflow(tester);
+    });
+
+    testWidgets('a muscle already changed this week says when it can change '
+        'again; an overreached one says so', (WidgetTester tester) async {
+      when(() => getFatigue()).thenAnswer(
+        (_) async => Right(
+          report(
+            90,
+            adjustedAt: now.subtract(const Duration(days: 2)),
+            overreached: true,
+            speed: 1.2,
+          ),
+        ),
+      );
+      await openSheet(tester);
+      await scrollTo(tester, 'chest');
+
+      // Changed Tuesday 17 March 2026.
+      expect(inRow('chest', 'Used · again Tue, Mar 24'), findsOneWidget);
+      expect(
+        inRow('chest', '90% · Overreached, ready in 30 h'),
+        findsOneWidget,
+      );
+      expect(find.text('You recover 20% slower than average'), findsOneWidget);
+      expectNoOverflow(tester);
+    });
+
+    testWidgets('saving −10 sends it, and closing the sheet refreshes the '
+        'figure', (WidgetTester tester) async {
+      stubAdd(-10, Future<void>.value());
+      await openChest(tester);
+
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.pump();
+      expect(find.text('30% → 20%'), findsOneWidget);
+      expectNoOverflow(tester);
+      when(
+        () => getFatigue(),
+      ).thenAnswer((_) async => Right(report(20, adjustedAt: now)));
+      await tester.tap(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => adjustments.add('u1', muscle: 'chest', deltaPoints: -10),
+      ).called(1);
+      expect(inRow('chest', '20% · ready in 30 h'), findsOneWidget);
+      verifyNever(() => muscleVisualBloc.add(const RefreshVisualsEvent()));
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+    });
+
+    testWidgets('closing the sheet before the server answers still refreshes '
+        'the figure', (WidgetTester tester) async {
+      final Completer<void> server = Completer<void>();
+      stubAdd(5, server.future);
+      await openChest(tester);
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(5)));
+      await tester.pump();
+      await tester.tap(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Saving…'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      verifyNever(() => muscleVisualBloc.add(const RefreshVisualsEvent()));
+
+      server.complete();
+      await tester.pumpAndSettle();
+
+      verify(() => muscleVisualBloc.add(const RefreshVisualsEvent())).called(1);
+    });
+
+    testWidgets('closing the sheet without a change leaves the figure alone', (
+      WidgetTester tester,
+    ) async {
+      await openSheet(tester);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AdjustFatigueSheet), findsNothing);
+      verifyNever(() => muscleVisualBloc.add(const RefreshVisualsEvent()));
+    });
+
+    testWidgets('offline, the sheet says it needs a connection', (
+      WidgetTester tester,
+    ) async {
+      when(
+        () => adjustments.add('u1', muscle: 'chest', deltaPoints: 1),
+      ).thenAnswer((_) async => const Left(NetworkSyncFailure('offline')));
+      await openChest(tester);
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(1)));
+      await tester.pump();
+      await tester.tap(find.byKey(AdjustFatigueSheet.saveKey));
+      await tester.pumpAndSettle();
+
+      expect(find.text(FatigueMessages.offline), findsOneWidget);
+      expect(find.byKey(AdjustFatigueSheet.changeKey('chest')), findsOneWidget);
+    });
+
+    testWidgets('right after training, the change is shown on the number the '
+        'list shows', (WidgetTester tester) async {
+      when(
+        () => getFatigue(),
+      ).thenAnswer((_) async => Right(report(12, quick: 6)));
+      await openChest(tester);
+      expect(find.text('18%'), findsOneWidget);
+
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-5)));
+      await tester.pump();
+      expect(find.text('18% → 13%'), findsOneWidget);
+
+      // 12 − 7 = 5: nothing left to repair.
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-1)));
+      await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-1)));
+      await tester.pump();
+      expect(find.text('18% → 11% · Ready'), findsOneWidget);
+    });
+
+    testWidgets('a step past the allowed range is off, and so is Save with '
+        'nothing changed', (WidgetTester tester) async {
+      when(() => getFatigue()).thenAnswer((_) async => Right(report(3)));
+      await openChest(tester);
+
+      VoidCallback? action(Key key) =>
+          tester.widget<ButtonStyleButton>(find.byKey(key)).onPressed;
+      expect(action(AdjustFatigueSheet.stepKey(-5)), isNull); // 3% is all
+      expect(action(AdjustFatigueSheet.stepKey(-1)), isNotNull);
+      expect(action(AdjustFatigueSheet.saveKey), isNull);
+      for (int i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(AdjustFatigueSheet.stepKey(-1)));
+        await tester.pump();
+      }
+      expect(action(AdjustFatigueSheet.stepKey(-1)), isNull);
+      expect(action(AdjustFatigueSheet.saveKey), isNotNull);
+    });
+
+    testWidgets('the button is there in the fatigue view only, and the '
+        'figure keeps its size', (WidgetTester tester) async {
+      await pumpAtPhoneWidth(tester, buildSubject());
+      expect(find.byKey(HomePageKeys.adjustFatigueButtonKey), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(HomePageKeys.adjustFatigueButtonKey)).height,
+        tester
+            .getSize(
+              find
+                  .ancestor(
+                    of: find.text('VOLUME'),
+                    matching: find.byType(Container),
+                  )
+                  .at(1),
+            )
+            .height,
+      );
+      final Rect withButton = tester.getRect(
+        find.byKey(HomePageKeys.bodyVisualKey),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      showState(loadedMuscleState);
+      await pumpAtPhoneWidth(tester, buildSubject());
+      expect(find.byKey(HomePageKeys.adjustFatigueButtonKey), findsNothing);
+      expect(
+        tester.getRect(find.byKey(HomePageKeys.bodyVisualKey)),
+        withButton,
+      );
+    });
   });
 }

@@ -67,4 +67,17 @@ class AdjustmentRules {
     }
     return AdjustmentOption.allowed(maxRemove: maxRemove, maxAdd: maxAdd);
   }
+
+  /// The slow part once [delta] points are added: the only part an
+  /// adjustment changes.
+  static double _slowAfter(MuscleFatigue muscle, int delta) =>
+      (muscle.slowPercent + delta).clamp(0.0, 100.0);
+
+  /// What the figure will show for [muscle] once [delta] is saved.
+  static double shownAfter(MuscleFatigue muscle, int delta) =>
+      math.min(100.0, _slowAfter(muscle, delta) + muscle.quickPercent);
+
+  /// Whether [delta] makes [muscle] ready at once.
+  static bool isReadyAfter(MuscleFatigue muscle, int delta) =>
+      _slowAfter(muscle, delta) <= FatigueConstants.readyPercent;
 }

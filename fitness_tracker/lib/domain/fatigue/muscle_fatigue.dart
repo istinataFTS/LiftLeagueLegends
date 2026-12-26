@@ -10,6 +10,7 @@ class MuscleFatigue extends Equatable {
     required this.slowPercent,
     required this.hoursUntilReady,
     required this.isOverreached,
+    this.quickPercent = 0,
     this.lastWorkedAt,
     this.lastAdjustedAt,
   });
@@ -21,6 +22,9 @@ class MuscleFatigue extends Equatable {
 
   /// The repair still to do; readiness looks only at this.
   final double slowPercent;
+
+  /// Tiredness straight after training, on top of [slowPercent].
+  final double quickPercent;
   final double hoursUntilReady;
   final bool isOverreached;
 
@@ -35,6 +39,7 @@ class MuscleFatigue extends Equatable {
     muscle,
     shownPercent,
     slowPercent,
+    quickPercent,
     hoursUntilReady,
     isOverreached,
     lastWorkedAt,

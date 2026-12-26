@@ -35,6 +35,7 @@ class HomeContent extends StatelessWidget {
     required this.onPeriodChanged,
     required this.onRetryVisuals,
     required this.onModeChanged,
+    required this.onAdjustFatigue,
   });
 
   final HomePageViewData viewData;
@@ -42,6 +43,7 @@ class HomeContent extends StatelessWidget {
   final ValueChanged<TimePeriod> onPeriodChanged;
   final VoidCallback onRetryVisuals;
   final ValueChanged<MuscleMapMode> onModeChanged;
+  final VoidCallback onAdjustFatigue;
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +100,7 @@ class HomeContent extends StatelessWidget {
                       onPeriodChanged: onPeriodChanged,
                       onRetryVisuals: onRetryVisuals,
                       onModeChanged: onModeChanged,
+                      onAdjustFatigue: onAdjustFatigue,
                     ),
                   ),
                   const _SectionRule(key: HomePageKeys.intakeRuleKey),
@@ -168,12 +171,14 @@ class _MuscleMapSection extends StatelessWidget {
     required this.onPeriodChanged,
     required this.onRetryVisuals,
     required this.onModeChanged,
+    required this.onAdjustFatigue,
   });
 
   final HomeProgressCardViewData viewData;
   final ValueChanged<TimePeriod> onPeriodChanged;
   final VoidCallback onRetryVisuals;
   final ValueChanged<MuscleMapMode> onModeChanged;
+  final VoidCallback onAdjustFatigue;
 
   @override
   Widget build(BuildContext context) {
@@ -215,6 +220,10 @@ class _MuscleMapSection extends StatelessWidget {
                   onPeriodChanged: onPeriodChanged,
                   enabled: viewData.selectorEnabled,
                 ),
+                const SizedBox(width: 8),
+              ],
+              if (viewData.muscleMapMode == MuscleMapMode.fatigue) ...<Widget>[
+                _AdjustFatigueButton(onPressed: onAdjustFatigue),
                 const SizedBox(width: 8),
               ],
               _MuscleMapModeToggle(
@@ -390,6 +399,49 @@ class _IntakeColumn extends StatelessWidget {
           style: LiftText.labelMedium.copyWith(color: LiftColors.textDim),
         ),
       ],
+    );
+  }
+}
+
+/// Opens the Adjust sheet. The empty label gives it the toggle's height at
+/// any text size, so the row keeps one height in both modes and the map one
+/// size.
+class _AdjustFatigueButton extends StatelessWidget {
+  const _AdjustFatigueButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      key: HomePageKeys.adjustFatigueButtonKey,
+      tooltip: 'Adjust fatigue',
+      onPressed: onPressed,
+      iconSize: 14,
+      icon: const Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          Text('', style: LiftText.labelLarge),
+          Icon(Icons.tune),
+        ],
+      ),
+      style: IconButton.styleFrom(
+        foregroundColor: LiftColors.textSecondary,
+        backgroundColor: LiftColors.surface,
+        minimumSize: Size.zero,
+        // The toggle's 6dp plus its frame, which here is drawn inside.
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 6 + LiftShape.borderWidth,
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+        side: const BorderSide(
+          color: LiftColors.border,
+          width: LiftShape.borderWidth,
+        ),
+      ),
     );
   }
 }

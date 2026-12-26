@@ -15,6 +15,7 @@ import '../application/muscle_visual_bloc.dart';
 import 'home_page_keys.dart';
 import 'mappers/home_view_data_mapper.dart';
 import 'models/home_view_data.dart';
+import 'widgets/adjust_fatigue_sheet.dart';
 import 'widgets/home_content.dart';
 
 class HomePage extends StatelessWidget {
@@ -111,6 +112,13 @@ class HomePage extends StatelessWidget {
                   },
                   onModeChanged: (mode) {
                     context.read<MuscleVisualBloc>().add(ChangeModeEvent(mode));
+                  },
+                  onAdjustFatigue: () async {
+                    final bool changed = await AdjustFatigueSheet.show(context);
+                    if (!changed || !context.mounted) return;
+                    context.read<MuscleVisualBloc>().add(
+                      const RefreshVisualsEvent(),
+                    );
                   },
                 );
               },
