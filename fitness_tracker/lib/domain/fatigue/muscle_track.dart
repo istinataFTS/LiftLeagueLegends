@@ -127,10 +127,12 @@ class MuscleTrack {
 
   MuscleFatigue reportAt(String muscle, DateTime at) {
     final double slow = slowAt(at);
+    final double quick = quickAt(at);
     return MuscleFatigue(
       muscle: muscle,
-      shownPercent: math.min(100, slow + quickAt(at)),
+      shownPercent: math.min(100, slow + quick),
       slowPercent: slow,
+      quickPercent: quick,
       hoursUntilReady: hoursLeftAt(at),
       isOverreached: overreachedAt(at),
       lastWorkedAt: lastWorkedAt,

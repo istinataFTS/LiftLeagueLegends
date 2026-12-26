@@ -86,6 +86,7 @@ void main() {
                 onPeriodChanged: (TimePeriod _) {},
                 onRetryVisuals: () {},
                 onModeChanged: onModeChanged ?? (MuscleMapMode _) {},
+                onAdjustFatigue: () {},
               ),
             ),
           ),
@@ -219,7 +220,12 @@ void main() {
 
       expect(
         find.descendant(
-          of: find.byKey(HomePageKeys.progressCardKey),
+          of: find
+              .ancestor(
+                of: find.text('VOLUME'),
+                matching: find.byType(Container),
+              )
+              .at(1),
           matching: find.byType(Icon),
         ),
         findsNothing,
@@ -266,7 +272,7 @@ void main() {
       expect(reported, MuscleMapMode.volume);
     });
 
-    testWidgets('the section title takes all the width the toggle leaves', (
+    testWidgets('the section title takes all the width the controls leave', (
       WidgetTester tester,
     ) async {
       await pumpAtPhoneWidth(tester, buildSubject());
@@ -275,7 +281,8 @@ void main() {
       // 1, so `RenderFlex` splits the free width evenly and the title gets
       // half the room it should — enough to ellipsize `MUSCLE FATIGUE`. The
       // invariant a single `Expanded` establishes is that the title box and
-      // the toggle together account for the whole heading row, with nothing
+      // the controls (Adjust, its 8dp gap, the toggle) together account for
+      // the whole heading row, with nothing
       // parked in a spacer — and, in volume mode, that the title is the only
       // thing that yields when the period selector joins the row.
       //
@@ -300,10 +307,16 @@ void main() {
                 .at(1),
           )
           .width;
+      final double adjustWidth = tester
+          .getSize(find.byKey(HomePageKeys.adjustFatigueButtonKey))
+          .width;
 
       expect(
         titleWidth,
-        moreOrLessEquals(rowWidth - toggleWidth, epsilon: 0.5),
+        moreOrLessEquals(
+          rowWidth - toggleWidth - adjustWidth - 8,
+          epsilon: 0.5,
+        ),
       );
     });
 
