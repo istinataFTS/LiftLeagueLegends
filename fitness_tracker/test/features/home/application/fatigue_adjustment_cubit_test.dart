@@ -182,8 +182,27 @@ void main() {
     expect(await cubit.adjust('chest', 5), isFalse);
     verify(() => repo.fetch('u1')).called(2);
     expect(cubit.state.options['chest']!.isAllowed, isFalse);
-    expect(cubit.state.errorMessage, FatigueMessages.usedElsewhere);
+    expect(cubit.state.errorMessage, FatigueMessages.usedThisWeek);
     expect(cubit.state.isSaving, isFalse);
+  });
+
+  test('a change picked just before another phone\'s arrived is not sent, and '
+      'the sheet says why', () async {
+    final FatigueAdjustmentCubit cubit = build();
+    when(
+      () => getFatigue(),
+    ).thenAnswer((_) async => Right(report(40, adjustedAt: now)));
+    await cubit.load();
+
+    expect(await cubit.adjust('chest', 5), isFalse);
+    expect(cubit.state.errorMessage, FatigueMessages.usedThisWeek);
+    verifyNever(
+      () => repo.add(
+        any(),
+        muscle: any(named: 'muscle'),
+        deltaPoints: any(named: 'deltaPoints'),
+      ),
+    );
   });
 
   test('any other refusal: says it could not save', () async {

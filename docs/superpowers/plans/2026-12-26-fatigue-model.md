@@ -109,6 +109,10 @@ The code in the repo is right where it differs from the listings below.
   percentage, "again" shows the date (a week later is the same weekday), a
   save in progress says so, and the button has the toggle's height so the
   figure keeps its size.
+- **Review after the build:** at the largest text size a row of the sheet
+  squeezed the muscle's name to one letter per line; the right side now drops
+  under it. A change picked just before another phone's arrived was dropped
+  in silence; the sheet now says why.
 - **Task 14:** the code map lists `app_metadata`, not the server table: its
   checker knows only the phone's tables.
 

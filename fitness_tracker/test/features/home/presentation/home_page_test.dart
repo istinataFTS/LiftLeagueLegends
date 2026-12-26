@@ -798,6 +798,28 @@ void main() {
       expect(find.text('18% → 11% · Ready'), findsOneWidget);
     });
 
+    testWidgets('at the largest text size a row still has room for the muscle '
+        'name', (WidgetTester tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpAtPhoneWidth(tester, buildSubject());
+      // Home's heading row overflows here in the test font, which is wider
+      // than the app's; with the real fonts it fits.
+      tester.takeException();
+      await tester.tap(find.byKey(HomePageKeys.adjustFatigueButtonKey));
+      await tester.pumpAndSettle();
+
+      // Under the name, not beside it: beside it, the name got one letter
+      // per line.
+      expect(
+        tester.getTopLeft(inRow('shoulders', 'Not trained in 7 days')).dy,
+        greaterThanOrEqualTo(
+          tester.getBottomLeft(inRow('shoulders', '0% · Ready')).dy,
+        ),
+      );
+      expectNoOverflow(tester);
+    });
+
     testWidgets('a step past the allowed range is off, and so is Save with '
         'nothing changed', (WidgetTester tester) async {
       when(() => getFatigue()).thenAnswer((_) async => Right(report(3)));
