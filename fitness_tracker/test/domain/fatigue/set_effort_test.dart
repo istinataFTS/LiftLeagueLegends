@@ -113,6 +113,19 @@ void main() {
       );
     });
 
+    test('no history: a bodyweight set is never taken for a warm-up', () {
+      expect(
+        SetEffort.repsLeft(
+          weight: 0,
+          reps: 8,
+          intensity: 0,
+          capacity: null,
+          dayTopWeight: 0,
+        ),
+        2,
+      );
+    });
+
     test('63 kg is exactly 70% of 90 kg: a warm-up, whatever the '
         'rounding', () {
       expect(

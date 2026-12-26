@@ -155,19 +155,28 @@ class FatigueAdjustmentCubit extends Cubit<FatigueAdjustmentState> {
       return true;
     }
 
-    String message = FatigueMessages.offline;
-    if (failure is! NetworkSyncFailure) {
-      // The server allows one change a week; another phone may have made it.
-      await _fetchAndReload(userId);
-      if (isClosed) return false;
-      message = _refusal(muscle);
+    // The server allows one change a week, and another phone may have made
+    // it. Or it saved this one and only the answer was lost on the way.
+    await _fetchAndReload(userId);
+    if (isClosed) return false;
+    final bool answerLost = failure is NetworkSyncFailure;
+    if (answerLost && _isUsed(muscle)) {
+      emit(state.copyWith(isSaving: false));
+      return true;
     }
-    emit(state.copyWith(isSaving: false, errorMessage: message));
+    emit(
+      state.copyWith(
+        isSaving: false,
+        errorMessage: answerLost ? FatigueMessages.offline : _refusal(muscle),
+      ),
+    );
     return false;
   }
 
-  String _refusal(String muscle) =>
-      state.options[muscle]?.block == AdjustmentBlock.usedRecently
+  bool _isUsed(String muscle) =>
+      state.options[muscle]?.block == AdjustmentBlock.usedRecently;
+
+  String _refusal(String muscle) => _isUsed(muscle)
       ? FatigueMessages.usedThisWeek
       : FatigueMessages.saveFailed;
 

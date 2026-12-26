@@ -180,6 +180,7 @@ Expected reps at that weight = `30 × (max / weight − 1) − picker reps left`
 - **Bad news counts double** (+0.10 vs −0.05): two or three weak sessions are
   enough for the figure to show a player who started sleeping badly.
 - One speed per player, from all muscles together.
+  One set moves it at most once, however many muscles it works fully.
 - Manual adjustments never change it; but a check made after an adjustment
   counts like any other (declare a muscle ready, then fall short → slower).
 

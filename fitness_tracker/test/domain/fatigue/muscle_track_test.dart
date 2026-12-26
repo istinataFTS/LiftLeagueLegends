@@ -48,6 +48,28 @@ void main() {
     expect(track.reportAt('chest', t0).slowPercent, closeTo(rise, 1e-9));
   });
 
+  test('training a muscle that is still tired: the quick part is half of '
+      'what this session added', () {
+    final MuscleTrack track = MuscleTrack()..addTraining(t0, 64);
+    final DateTime next = t0.add(hours(24));
+    final double before = track.slowAt(next);
+    track.addTraining(next, 20);
+    expect(
+      track.quickAt(next),
+      closeTo((track.slowAt(next) - before) / 2, 1e-9),
+    );
+  });
+
+  test('made ready by an adjustment, an overreached muscle no longer is, '
+      'also after the next session', () {
+    final MuscleTrack track = MuscleTrack()..addTraining(t0, 200);
+    expect(track.overreachedAt(t0), isTrue);
+    track
+      ..setSlowPercent(t0.add(hours(1)), 0)
+      ..addTraining(t0.add(hours(2)), 10);
+    expect(track.overreachedAt(t0.add(hours(2))), isFalse);
+  });
+
   test('the shown percent never passes 100', () {
     final MuscleTrack track = MuscleTrack()..addTraining(t0, 121);
     expect(track.reportAt('chest', t0).shownPercent, 100);

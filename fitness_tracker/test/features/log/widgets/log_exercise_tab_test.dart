@@ -6,7 +6,6 @@ import 'package:fitness_tracker/core/time/clock.dart';
 import 'package:fitness_tracker/core/time/system_clock.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
-import 'package:fitness_tracker/domain/muscle_visual/muscle_visual_contract.dart';
 import 'package:fitness_tracker/features/library/application/exercise_bloc.dart';
 import 'package:fitness_tracker/features/log/application/exercise_insight.dart';
 import 'package:fitness_tracker/features/log/log.dart';
@@ -70,15 +69,6 @@ void main() {
       ),
       setsToday: 3,
       volumeTodayKg: 2400,
-      muscles: const <MuscleFatigue>[
-        MuscleFatigue(
-          coarseGroup: 'chest',
-          displayName: 'Chest',
-          percent: 42,
-          bucket: MuscleVisualBucket.moderate,
-          color: Color(0xFFFFEB3B),
-        ),
-      ],
     );
   }
 

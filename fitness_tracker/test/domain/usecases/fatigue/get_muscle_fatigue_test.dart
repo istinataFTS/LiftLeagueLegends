@@ -45,8 +45,9 @@ void main() {
     int reps = 8,
     double weight = 90,
     DateTime? createdAt,
+    String? id,
   }) => WorkoutSet(
-    id: '$exerciseId-$date-${createdAt ?? date}',
+    id: id ?? '$exerciseId-$date-${createdAt ?? date}',
     exerciseId: exerciseId,
     reps: reps,
     weight: weight,
@@ -194,13 +195,21 @@ void main() {
     // As the database returns them: newest first. The first one logged fell
     // short on a rested chest, so the player recovers slower.
     stubSets(<WorkoutSet>[
-      set('bench', day, intensity: 4, createdAt: DateTime(2026, 12, 20, 9, 5)),
+      // Ids are random: here the later set's id sorts first.
+      set(
+        'bench',
+        day,
+        intensity: 4,
+        createdAt: DateTime(2026, 12, 20, 9, 5),
+        id: 'a',
+      ),
       set(
         'bench',
         day,
         intensity: 4,
         reps: 4,
         createdAt: DateTime(2026, 12, 20, 9),
+        id: 'b',
       ),
       set('bench', DateTime(2026, 10, 1, 10), weight: 100, reps: 5),
     ]);

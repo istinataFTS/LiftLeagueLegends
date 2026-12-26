@@ -61,6 +61,11 @@ class FatigueEngine {
     final PersonalSpeed speed = PersonalSpeed();
     final Map<String, MuscleTrack> tracks = <String, MuscleTrack>{};
 
+    /// Sets that already moved the speed. A set can be the check of several
+    /// muscles (a custom exercise may give each a full share), but it is one
+    /// piece of news about the player.
+    final Set<FatigueSet> taught = Set<FatigueSet>.identity();
+
     /// Hours an adjustment made between two of a day's sets added or took
     /// off, due when that day ends: the day counts as one piece at its last
     /// set, so its work isn't on the track yet when the adjustment comes.
@@ -73,8 +78,10 @@ class FatigueEngine {
       switch (event.kind) {
         case _Kind.check:
           final MuscleDay day = event.day!;
-          _check(
-            day.check!,
+          final RecoveryCheck check = day.check!;
+          if (taught.contains(check.set)) break;
+          final bool moved = _check(
+            check,
             // What was left from before today, adjustments included.
             ready: track.hoursLeftAt(event.at) + (adjustedHours[day] ?? 0) <= 0,
             isBeginner: event.at.isBefore(
@@ -82,6 +89,7 @@ class FatigueEngine {
             ),
             speed: speed,
           );
+          if (moved) taught.add(check.set);
         case _Kind.adjust:
           final int points = event.adjustment!.deltaPoints;
           final MuscleDay? day = _dayInProgress(days, event.muscle, event.at);
@@ -130,8 +138,9 @@ class FatigueEngine {
   }
 
   /// Design rule 6: falling short on a ready muscle means slower recovery,
-  /// matching your best on an unready one means faster.
-  static void _check(
+  /// matching your best on an unready one means faster. Returns whether the
+  /// speed was moved.
+  static bool _check(
     RecoveryCheck check, {
     required bool ready,
     required bool isBeginner,
@@ -142,9 +151,13 @@ class FatigueEngine {
     final double missing = check.expectedReps - check.set.reps;
     if (ready && missing >= FatigueConstants.shortfallReps - _rounding) {
       speed.slower(at);
-    } else if (!ready && !isBeginner && missing <= _rounding) {
-      speed.faster(at);
+      return true;
     }
+    if (!ready && !isBeginner && missing <= _rounding) {
+      speed.faster(at);
+      return true;
+    }
+    return false;
   }
 
   static void _adjust(MuscleTrack track, int points, DateTime at) {

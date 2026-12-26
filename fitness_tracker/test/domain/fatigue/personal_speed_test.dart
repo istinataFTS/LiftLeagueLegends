@@ -83,6 +83,16 @@ void main() {
       expect(speedAt(sets, day), closeTo(1.10, 1e-9));
     });
 
+    test('exactly 2 reps short counts, whatever the rounding', () {
+      for (double weight = 20; weight <= 200; weight += 2.5) {
+        final List<FatigueSet> sets = <FatigueSet>[
+          bench(DateTime(2026, 11, 20, 10), weight: weight),
+          bench(day, weight: weight, reps: 6),
+        ];
+        expect(speedAt(sets, day), closeTo(1.10, 1e-9), reason: '$weight kg');
+      }
+    });
+
     test('a slower speed lengthens that day\'s recovery', () {
       final List<FatigueSet> sets = <FatigueSet>[
         ...history,
@@ -227,6 +237,50 @@ void main() {
         speedAt(sets, evening, adjustments: <FatigueAdjustment>[remove]),
         closeTo(1.10, 1e-9),
       );
+    });
+
+    group('one set that works several muscles fully (a custom exercise '
+        'gives every muscle a full share)', () {
+      FatigueSet clean(
+        DateTime at, {
+        double weight = 90,
+        int reps = 8,
+        int intensity = 4,
+      }) => FatigueSet(
+        exerciseId: 'clean',
+        performedAt: at,
+        weight: weight,
+        reps: reps,
+        intensity: intensity,
+        shares: const <String, double>{
+          'quads': 1.0,
+          'glutes': 1.0,
+          'upper-traps': 1.0,
+          'shoulders': 1.0,
+          'hamstrings': 1.0,
+        },
+      );
+      final FatigueSet best = clean(
+        DateTime(2026, 10, 1, 10),
+        weight: 100,
+        reps: 5,
+        intensity: 5,
+      );
+
+      test('teaches once when it falls short', () {
+        final List<FatigueSet> sets = <FatigueSet>[best, clean(day, reps: 4)];
+        expect(speedAt(sets, day), closeTo(1.10, 1e-9));
+      });
+
+      test('teaches once when it matches', () {
+        final DateTime next = day.add(const Duration(days: 1));
+        final List<FatigueSet> sets = <FatigueSet>[
+          best,
+          for (int i = 0; i < 6; i++) clean(day.add(Duration(minutes: 5 * i))),
+          clean(next),
+        ];
+        expect(speedAt(sets, next), closeTo(0.95, 1e-9));
+      });
     });
 
     test('the report drifts the speed to now', () {
