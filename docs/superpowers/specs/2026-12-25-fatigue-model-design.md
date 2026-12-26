@@ -75,6 +75,8 @@ heaviest set on the exercise — and the picker still wins when it is harder.
 
 A training day runs 04:00 to 04:00 local time; a set at 01:00 belongs to the
 previous day. Only the game uses this day — Log and History keep midnight.
+History stores the sets it adds at midnight: one added for today counts at
+the time it was logged, one added for a past day at noon of that day.
 Each muscle's day total `D` is the sum of its set doses that day.
 
 ### 3. Recovery time
