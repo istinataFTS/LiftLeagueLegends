@@ -87,6 +87,10 @@ The code in the repo is right where it differs from the listings below.
 - **Task 9:** the figure's integration test is added in Task 10, where it
   first compiles, so this commit passes the analyzer. Added a test that the
   app's own wiring builds the report and runs the refresh after every sync.
+- **Task 10:** also removed `MuscleStimulus.getRecoveryRate`'s last user
+  and the rebuild test about "outputs unchanged by fatigue addition"; moved
+  the 30% case in `muscle_visual_data_test.dart` to 20%. The fatigue chips on
+  the Log tab read the same figure data, so they show the new model too.
 
 ---
 

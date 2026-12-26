@@ -67,7 +67,9 @@ void registerMuscleStimulusModule(GetIt sl) {
     ),
   );
 
-  sl.registerLazySingleton(() => GetMuscleVisualData(sl(), clock: sl()));
+  sl.registerLazySingleton(
+    () => GetMuscleVisualData(sl(), getMuscleFatigue: sl(), clock: sl()),
+  );
   sl.registerLazySingleton(() => ApplyDailyDecay(sl(), clock: sl()));
 
   sl.registerLazySingleton<MuscleFactorRepository>(

@@ -4,20 +4,26 @@ import 'package:fitness_tracker/core/constants/muscle_stimulus_constants.dart'
 import 'package:fitness_tracker/core/errors/failures.dart';
 import 'package:fitness_tracker/domain/entities/muscle_stimulus.dart'
     as stimulus_entity;
+import 'package:fitness_tracker/domain/entities/muscle_visual_data.dart';
 import 'package:fitness_tracker/domain/entities/time_period.dart';
+import 'package:fitness_tracker/domain/fatigue/muscle_fatigue.dart';
 import 'package:fitness_tracker/domain/muscle_visual/muscle_visual_contract.dart';
 import 'package:fitness_tracker/domain/repositories/muscle_stimulus_repository.dart';
+import 'package:fitness_tracker/domain/usecases/fatigue/get_muscle_fatigue.dart';
 import 'package:fitness_tracker/domain/usecases/muscle_stimulus/get_muscle_visual_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../integration/support/fake_clock.dart';
 
+class MockGetMuscleFatigue extends Mock implements GetMuscleFatigue {}
+
 class MockMuscleStimulusRepository extends Mock
     implements MuscleStimulusRepository {}
 
 void main() {
   late MockMuscleStimulusRepository repository;
+  late MockGetMuscleFatigue getMuscleFatigue;
   late GetMuscleVisualData usecase;
 
   const String testUserId = 'user-1';
@@ -32,14 +38,17 @@ void main() {
 
   setUp(() {
     repository = MockMuscleStimulusRepository();
-    usecase = GetMuscleVisualData(repository, clock: FakeClock(fixedNow));
+    getMuscleFatigue = MockGetMuscleFatigue();
+    usecase = GetMuscleVisualData(
+      repository,
+      getMuscleFatigue: getMuscleFatigue,
+      clock: FakeClock(fixedNow),
+    );
   });
 
   stimulus_entity.MuscleStimulus todayRow({
     required String muscleGroup,
     double dailyStimulus = 0.0,
-    double fatigueScore = 0.0,
-    int? fatigueAnchorTimestamp,
     int? lastSetTimestamp,
   }) {
     return stimulus_entity.MuscleStimulus(
@@ -50,8 +59,6 @@ void main() {
       dailyStimulus: dailyStimulus,
       rollingWeeklyLoad: dailyStimulus,
       lastSetTimestamp: lastSetTimestamp,
-      fatigueAnchorTimestamp: fatigueAnchorTimestamp,
-      fatigueScore: fatigueScore,
       createdAt: todayStart,
       updatedAt: todayStart,
     );
@@ -88,15 +95,6 @@ void main() {
       stubTodayRows(<stimulus_entity.MuscleStimulus>[]);
 
       await usecase(TimePeriod.today);
-
-      verify(() => repository.getAllStimulusForDate(todayStart)).called(1);
-      verifyNoPerMuscleReads();
-    });
-
-    test('fatigue (week) makes a single getAllStimulusForDate call', () async {
-      stubTodayRows(<stimulus_entity.MuscleStimulus>[]);
-
-      await usecase(TimePeriod.week);
 
       verify(() => repository.getAllStimulusForDate(todayStart)).called(1);
       verifyNoPerMuscleReads();
@@ -208,174 +206,47 @@ void main() {
   // The rebuild guarantees a today row for every ever-trained muscle, so
   // getAllStimulusForDate(today) is the only repository call this path makes.
 
-  group('Fatigue path (TimePeriod.week)', () {
-    test(
-      'fatigue_score=70, fatigueAnchorTimestamp=today → current≈70 → heavy bucket (orange)',
-      () async {
-        const targetMuscle = stimulus_constants.MuscleStimulus.quads;
-        stubTodayRows(<stimulus_entity.MuscleStimulus>[
-          todayRow(
-            muscleGroup: targetMuscle,
-            lastSetTimestamp: todayStart.millisecondsSinceEpoch,
-            fatigueAnchorTimestamp: todayStart.millisecondsSinceEpoch,
-            fatigueScore: 70.0,
+  group('Fatigue (TimePeriod.week) comes from GetMuscleFatigue', () {
+    FatigueReport report(Map<String, double> shown) => FatigueReport(
+      at: fixedNow,
+      personalSpeed: 1.0,
+      muscles: <String, MuscleFatigue>{
+        for (final String m in allMuscles)
+          m: MuscleFatigue(
+            muscle: m,
+            shownPercent: shown[m] ?? 0,
+            slowPercent: shown[m] ?? 0,
+            hoursUntilReady: 0,
+            isOverreached: false,
           ),
-        ]);
-
-        final result = await usecase(TimePeriod.week);
-        final data = result.getOrElse(() => throw StateError('expected data'));
-        final quads = data[targetMuscle]!;
-
-        // daysSince = 0 → decayFatigue(70, 0) = 70 → 70/100 = 0.7 → [0.6,0.8) → heavy
-        expect(quads.hasTrained, isTrue);
-        expect(quads.bucket, MuscleVisualBucket.heavy);
       },
     );
 
-    test(
-      'fatigue_score=70, fatigueAnchorTimestamp=2 days ago → decayed to ~33 → light bucket (green)',
-      () async {
-        const targetMuscle = stimulus_constants.MuscleStimulus.lats;
-        final twoDaysAgo = DateTime(2026, 6, 13);
-        stubTodayRows(<stimulus_entity.MuscleStimulus>[
-          todayRow(
-            muscleGroup: targetMuscle,
-            lastSetTimestamp: twoDaysAgo.millisecondsSinceEpoch,
-            fatigueAnchorTimestamp: twoDaysAgo.millisecondsSinceEpoch,
-            fatigueScore: 70.0,
-          ),
-        ]);
-
-        final result = await usecase(TimePeriod.week);
-        final data = result.getOrElse(() => throw StateError('expected data'));
-        final lats = data[targetMuscle]!;
-
-        // daysSince = 2 → 70 * exp(-(0.25*2 + 0.06*4)) = 70 * exp(-0.74) ≈ 33.4
-        // 33.4/100 = 0.334 → [0.2, 0.4) → light
-        expect(lats.hasTrained, isTrue);
-        expect(lats.bucket, MuscleVisualBucket.light);
-      },
-    );
-
-    // Regression: lastSetTimestamp (2026-06-13) can sit ahead of the fatigue
-    // anchor (2026-06-09) — e.g. a later set that added no fatigue gain. The
-    // read must decay from the anchor (6 days), not lastSetTimestamp (2 days).
-    test(
-      'anchor decoupling: fatigueScore=60, anchor=2026-06-09, lastSetTimestamp=2026-06-13, '
-      'today=2026-06-15 → decays from anchor (6 days), not lastSetTimestamp (2 days)',
-      () async {
-        const targetMuscle = stimulus_constants.MuscleStimulus.chest;
-        final anchorDay = DateTime(2026, 6, 9);
-        final lastSetDay = DateTime(2026, 6, 13);
-        stubTodayRows(<stimulus_entity.MuscleStimulus>[
-          todayRow(
-            muscleGroup: targetMuscle,
-            lastSetTimestamp: lastSetDay.millisecondsSinceEpoch,
-            fatigueAnchorTimestamp: anchorDay.millisecondsSinceEpoch,
-            fatigueScore: 60.0,
-          ),
-        ]);
-
-        final result = await usecase(TimePeriod.week);
-        final data = result.getOrElse(() => throw StateError('expected data'));
-
-        // decayFatigue(60, 6) ≈ 3.2 → below mild → untrained (recovered).
-        // decayFatigue(60, 2) ≈ 28.6 would wrongly show the muscle trained.
-        expect(
-          data[targetMuscle]!.hasTrained,
-          isFalse,
-          reason:
-              'decay from anchor (6 days) must yield near-zero fatigue → '
-              'recovered/gray; decaying from lastSetTimestamp (2 days) would '
-              'incorrectly show the muscle as trained',
-        );
-      },
-    );
-
-    test(
-      'fatigue_score=10 (below 20 band) → hasTrained false (recovered/gray)',
-      () async {
-        const targetMuscle = stimulus_constants.MuscleStimulus.biceps;
-        stubTodayRows(<stimulus_entity.MuscleStimulus>[
-          todayRow(
-            muscleGroup: targetMuscle,
-            lastSetTimestamp: todayStart.millisecondsSinceEpoch,
-            fatigueAnchorTimestamp: todayStart.millisecondsSinceEpoch,
-            fatigueScore: 10.0,
-          ),
-        ]);
-
-        final result = await usecase(TimePeriod.week);
-        final data = result.getOrElse(() => throw StateError('expected data'));
-
-        // 10/100 = 0.10 < 0.20 (fatigueBandMild) → hasTrained = false
-        expect(data[targetMuscle]!.hasTrained, isFalse);
-      },
-    );
-
-    test('no rows today → every muscle untrained/gray', () async {
-      stubTodayRows(<stimulus_entity.MuscleStimulus>[]);
-
-      final result = await usecase(TimePeriod.week);
-      final data = result.getOrElse(() => throw StateError('expected data'));
-
-      expect(data.keys, unorderedEquals(allMuscles));
-      expect(
-        data.values.every((d) => !d.hasTrained),
-        isTrue,
-        reason: 'no rows → every muscle untrained',
+    test('uses the report and never the stored projection', () async {
+      when(() => getMuscleFatigue()).thenAnswer(
+        (_) async => Right(report(<String, double>{'chest': 64, 'quads': 8})),
       );
+
+      final Map<String, MuscleVisualData> data = (await usecase(
+        TimePeriod.week,
+      )).getOrElse(() => throw 'failed');
+
+      expect(data['chest']!.bucket, MuscleVisualBucket.heavy);
+      expect(data['quads']!.bucket, MuscleVisualBucket.light);
+      expect(data['calves']!.hasTrained, isFalse);
+      verifyNever(() => repository.getAllStimulusForDate(any()));
     });
 
-    test('row with fatigueScore=0 → short-circuits to untrained', () async {
-      const targetMuscle = stimulus_constants.MuscleStimulus.triceps;
-      stubTodayRows(<stimulus_entity.MuscleStimulus>[
-        todayRow(
-          muscleGroup: targetMuscle,
-          lastSetTimestamp: todayStart.millisecondsSinceEpoch,
-          fatigueAnchorTimestamp: todayStart.millisecondsSinceEpoch,
-        ),
-      ]);
-
-      final result = await usecase(TimePeriod.week);
-      final data = result.getOrElse(() => throw StateError('expected data'));
-
-      expect(data[targetMuscle]!.hasTrained, isFalse);
+    test('an unexpected error is reported, not thrown at the screen', () async {
+      when(() => getMuscleFatigue()).thenThrow(StateError('broken'));
+      expect((await usecase(TimePeriod.week)).isLeft(), isTrue);
     });
 
-    test(
-      'row with fatigueAnchorTimestamp=null → short-circuits to untrained '
-      '(even with non-zero fatigueScore and non-null lastSetTimestamp)',
-      () async {
-        const targetMuscle = stimulus_constants.MuscleStimulus.triceps;
-        stubTodayRows(<stimulus_entity.MuscleStimulus>[
-          todayRow(
-            muscleGroup: targetMuscle,
-            lastSetTimestamp: todayStart.millisecondsSinceEpoch,
-            fatigueScore: 40.0,
-          ),
-        ]);
-
-        final result = await usecase(TimePeriod.week);
-        final data = result.getOrElse(() => throw StateError('expected data'));
-
-        // fatigueAnchorTimestamp == null → no accumulated fatigue → untrained
-        expect(data[targetMuscle]!.hasTrained, isFalse);
-      },
-    );
-
-    test('a read failure is reported, not hidden as untrained', () async {
+    test('a failure is reported, not hidden as untrained', () async {
       when(
-        () => repository.getAllStimulusForDate(todayStart),
-      ).thenAnswer((_) async => const Left(DatabaseFailure('db error')));
-
-      final result = await usecase(TimePeriod.week);
-
-      expect(result.isLeft(), isTrue);
-      expect(
-        result.fold((Failure failure) => failure.message, (_) => null),
-        'db error',
-      );
+        () => getMuscleFatigue(),
+      ).thenAnswer((_) async => const Left(DatabaseFailure('db')));
+      expect((await usecase(TimePeriod.week)).isLeft(), isTrue);
     });
   });
 

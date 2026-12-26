@@ -6,10 +6,10 @@ void main() {
   group('MuscleVisualContract.classifyFatigue — band boundaries', () {
     const mode = MuscleVisualAggregationMode.rollingWeeklyLoad;
 
-    test('fatigue 19 → empty/gray, hasTrained false', () {
+    test('fatigue 5 → empty/gray (ready), hasTrained false', () {
       final r = MuscleVisualContract.classifyFatigue(
         muscleGroup: 'abs',
-        fatigue: 19.0,
+        fatigue: 5.0,
         aggregationMode: mode,
       );
       expect(r.bucket, MuscleVisualBucket.empty);
@@ -17,10 +17,10 @@ void main() {
       expect(r.hasTrained, isFalse);
     });
 
-    test('fatigue 20 → light/green, hasTrained true', () {
+    test('fatigue 5.1 → light: a not-ready muscle is never gray', () {
       final r = MuscleVisualContract.classifyFatigue(
         muscleGroup: 'abs',
-        fatigue: 20.0,
+        fatigue: 5.1,
         aggregationMode: mode,
       );
       expect(r.bucket, MuscleVisualBucket.light);
@@ -28,20 +28,20 @@ void main() {
       expect(r.coverageState, MuscleVisualCoverageState.partial);
     });
 
-    test('fatigue 40 → moderate/yellow', () {
+    test('fatigue 30 → moderate', () {
       final r = MuscleVisualContract.classifyFatigue(
         muscleGroup: 'abs',
-        fatigue: 40.0,
+        fatigue: 30.0,
         aggregationMode: mode,
       );
       expect(r.bucket, MuscleVisualBucket.moderate);
       expect(r.hasTrained, isTrue);
     });
 
-    test('fatigue 60 → heavy/orange', () {
+    test('fatigue 55 → heavy', () {
       final r = MuscleVisualContract.classifyFatigue(
         muscleGroup: 'abs',
-        fatigue: 60.0,
+        fatigue: 55.0,
         aggregationMode: mode,
       );
       expect(r.bucket, MuscleVisualBucket.heavy);

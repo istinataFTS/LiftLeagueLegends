@@ -144,9 +144,9 @@ class MuscleVisualContract {
     return MuscleVisualCoverageState.partial;
   }
 
-  /// Classifies a 0–100 fatigue value into the locked band buckets.
-  /// < 20 → empty (recovered/gray); [20,40) light/green; [40,60) moderate/yellow;
-  /// [60,80) heavy/orange; >= 80 maximum/red.
+  /// Classifies a 0–100 fatigue value into the band buckets: up to and
+  /// including 5 → empty (ready, gray); (5,30) light; [30,55) moderate;
+  /// [55,80) heavy; >= 80 maximum.
   static MuscleVisualComputationResult classifyFatigue({
     required String muscleGroup,
     required double fatigue,
@@ -154,7 +154,7 @@ class MuscleVisualContract {
   }) {
     final f = fatigue.clamp(0.0, 100.0);
     final normalized = f / 100.0;
-    final hasTrained = normalized >= MuscleStimulus.fatigueBandMild;
+    final hasTrained = normalized > MuscleStimulus.fatigueBandMild;
     final bucket = _fatigueBucket(normalized);
     final coverage = !hasTrained
         ? MuscleVisualCoverageState.empty
@@ -175,7 +175,7 @@ class MuscleVisualContract {
   }
 
   static MuscleVisualBucket _fatigueBucket(double normalized) {
-    if (normalized < MuscleStimulus.fatigueBandMild) {
+    if (normalized <= MuscleStimulus.fatigueBandMild) {
       return MuscleVisualBucket.empty;
     }
     if (normalized < MuscleStimulus.fatigueBandModerate) {

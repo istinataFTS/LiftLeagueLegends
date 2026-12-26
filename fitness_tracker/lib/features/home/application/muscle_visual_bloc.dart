@@ -12,7 +12,7 @@ import '../../../domain/usecases/muscle_stimulus/get_muscle_visual_data.dart';
 /// Controls what the 2D human model visualises.
 ///
 /// - [volume]: training load for the selected time period (today / week / month / all-time).
-/// - [fatigue]: current accumulated fatigue based on the rolling weekly load,
+/// - [fatigue]: each muscle's fatigue now (`GetMuscleFatigue`),
 ///   independent of the period selector.  If the user trained heavily 4–5 days
 ///   in a row and then rests today, volume (today) is gray while fatigue is
 ///   orange/red because the muscles have not yet recovered.
@@ -318,9 +318,9 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
 
   /// Switches between [MuscleMapMode.volume] and [MuscleMapMode.fatigue].
   ///
-  /// Fatigue always reads the rolling weekly load (same underlying data as the
-  /// Week period view) but frames it as "how tired are my muscles right now"
-  /// rather than "how much did I train this period".
+  /// Fatigue is always requested as [TimePeriod.week], whatever period is
+  /// selected: it answers "how tired are my muscles right now", not "how much
+  /// did I train this period".
   Future<void> _onChangeMode(
     ChangeModeEvent event,
     Emitter<MuscleVisualState> emit,
@@ -329,7 +329,7 @@ class MuscleVisualBloc extends Bloc<MuscleVisualEvent, MuscleVisualState> {
     if (_currentMode == event.mode && state is MuscleVisualLoaded) return;
     _currentMode = event.mode;
 
-    // Fatigue always reads the rolling weekly load, regardless of selected period.
+    // Fatigue ignores the selected period.
     final TimePeriod periodToFetch = _currentMode == MuscleMapMode.fatigue
         ? TimePeriod.week
         : _currentPeriod;

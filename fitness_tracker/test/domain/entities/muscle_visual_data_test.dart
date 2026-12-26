@@ -19,10 +19,10 @@ void main() {
       expect(data.overlayOpacity, 0.0);
     });
 
-    test('fatigue 30 → light/green bucket, partial coverage, opacity 0.72', () {
+    test('fatigue 20 → light/green bucket, partial coverage, opacity 0.72', () {
       final data = MuscleVisualData.fromFatigue(
         muscleGroup: 'abs',
-        fatigue: 30.0,
+        fatigue: 20.0,
         aggregationMode: mode,
       );
       expect(data.bucket, MuscleVisualBucket.light);
