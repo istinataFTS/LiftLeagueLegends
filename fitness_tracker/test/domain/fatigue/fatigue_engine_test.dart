@@ -324,6 +324,20 @@ void main() {
       });
     });
 
+    test('stamped ahead of a phone whose clock runs behind, it still shows '
+        'at once', () {
+      final double before = chestAt(sets, later).slowPercent;
+      final MuscleFatigue after = chestAt(
+        sets,
+        later,
+        adjustments: <FatigueAdjustment>[
+          adjust(-10, later.add(const Duration(seconds: 30))),
+        ],
+      );
+      expect(after.slowPercent, closeTo(before - 10, 1e-6));
+      expect(after.lastAdjustedAt, isNotNull);
+    });
+
     test('adjustments before the 180-day window are ignored', () {
       final MuscleFatigue after = chestAt(
         sets,

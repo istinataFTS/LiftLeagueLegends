@@ -46,8 +46,10 @@ class FatigueEngine {
           _Event.dayEnd(day),
         ],
       for (final FatigueAdjustment a in adjustments)
-        if (!a.createdAt.isBefore(replayStart) && !a.createdAt.isAfter(now))
-          _Event.adjust(a),
+        if (!a.createdAt.isBefore(replayStart))
+          // The server stamps the time; a phone whose clock runs behind sees
+          // a fresh adjustment as made now, not in the future.
+          _Event.adjust(a, a.createdAt.isAfter(now) ? now : a.createdAt),
     ]..sort(_Event.compare);
 
     final DateTime? firstSetAt = done.firstOrNull?.performedAt;
@@ -76,10 +78,10 @@ class FatigueEngine {
             speed: speed,
           );
         case _Kind.adjust:
-          final FatigueAdjustment adjustment = event.adjustment!;
-          final MuscleDay? day = _dayInProgress(days, adjustment);
+          final int points = event.adjustment!.deltaPoints;
+          final MuscleDay? day = _dayInProgress(days, event.muscle, event.at);
           if (day == null) {
-            _adjust(track, adjustment);
+            _adjust(track, points, event.at);
           } else {
             final ({DateTime lastAt, double dose}) part = day.partBefore(
               event.at,
@@ -94,7 +96,7 @@ class FatigueEngine {
                 ),
               );
             final double before = soFar.hoursLeftAt(event.at);
-            _adjust(soFar, adjustment);
+            _adjust(soFar, points, event.at);
             adjustedHours[day] = soFar.hoursLeftAt(event.at) - before;
             track.lastAdjustedAt = event.at;
           }
@@ -140,25 +142,21 @@ class FatigueEngine {
     }
   }
 
-  static void _adjust(MuscleTrack track, FatigueAdjustment adjustment) {
-    final double target =
-        (track.slowAt(adjustment.createdAt) + adjustment.deltaPoints)
-            .clamp(0.0, 100.0)
-            .toDouble();
-    track.setSlowPercent(adjustment.createdAt, target);
+  static void _adjust(MuscleTrack track, int points, DateTime at) {
+    final double target = (track.slowAt(at) + points)
+        .clamp(0.0, 100.0)
+        .toDouble();
+    track.setSlowPercent(at, target);
   }
 
-  /// The day of the adjusted muscle that has sets both before and after
-  /// the adjustment, if any.
+  /// The day of [muscle] that has sets both before and after [at], if any.
   static MuscleDay? _dayInProgress(
     List<MuscleDay> days,
-    FatigueAdjustment adjustment,
+    String muscle,
+    DateTime at,
   ) {
     for (final MuscleDay day in days) {
-      if (day.muscle == adjustment.muscle &&
-          day.partBefore(adjustment.createdAt) != null) {
-        return day;
-      }
+      if (day.muscle == muscle && day.partBefore(at) != null) return day;
     }
     return null;
   }
@@ -180,9 +178,8 @@ class _Event {
       muscle = day.muscle,
       adjustment = null;
 
-  _Event.adjust(FatigueAdjustment this.adjustment)
+  _Event.adjust(FatigueAdjustment this.adjustment, this.at)
     : kind = _Kind.adjust,
-      at = adjustment.createdAt,
       muscle = adjustment.muscle,
       day = null;
 

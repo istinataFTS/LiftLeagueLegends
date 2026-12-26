@@ -78,6 +78,9 @@ The code in the repo is right where it differs from the listings below.
 - **Task 5:** on a day with an adjustment between two sets, "was it ready"
   includes that adjustment. The "warm-ups are not checks" test looks at the
   time of its second set (it looked five minutes too early).
+- **Task 6:** an adjustment stamped later than the phone's clock counts as
+  made now. The server stamps the time, so on a phone running a few seconds
+  behind, a saved change would not have shown.
 
 ---
 
