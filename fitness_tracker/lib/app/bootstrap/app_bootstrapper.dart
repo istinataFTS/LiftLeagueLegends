@@ -184,7 +184,7 @@ class AppBootstrapper {
   /// Runs the one-time `muscle_stimulus` rebuild flagged by the v26 migration.
   /// No-op unless the flag is set and a session is available, so it is cheap on
   /// every other launch. Independent of remote sync so an offline launch right
-  /// after the upgrade still rebuilds the fatigue projection.
+  /// after the upgrade still rebuilds the volume projection.
   Future<void> _runPendingStimulusRebuildIfNeeded() async {
     if (kIsWeb) return;
 

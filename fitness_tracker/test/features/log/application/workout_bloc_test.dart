@@ -5,12 +5,8 @@ import 'package:dartz/dartz.dart';
 import 'package:fitness_tracker/core/constants/app_strings.dart';
 import 'package:fitness_tracker/core/errors/failures.dart';
 import 'package:fitness_tracker/domain/entities/exercise.dart';
-import 'package:fitness_tracker/domain/entities/muscle_visual_data.dart';
-import 'package:fitness_tracker/domain/entities/time_period.dart';
 import 'package:fitness_tracker/domain/entities/workout_set.dart';
-import 'package:fitness_tracker/domain/muscle_visual/muscle_visual_contract.dart';
 import 'package:fitness_tracker/domain/usecases/muscle_stimulus/calculate_muscle_stimulus.dart';
-import 'package:fitness_tracker/domain/usecases/muscle_stimulus/get_muscle_visual_data.dart';
 import 'package:fitness_tracker/domain/usecases/workout_sets/add_workout_set.dart';
 import 'package:fitness_tracker/domain/usecases/workout_sets/get_exercise_personal_record.dart';
 import 'package:fitness_tracker/domain/usecases/workout_sets/get_weekly_sets.dart';
@@ -25,22 +21,15 @@ class MockGetWeeklySets extends Mock implements GetWeeklySets {}
 class MockCalculateMuscleStimulus extends Mock
     implements CalculateMuscleStimulus {}
 
-class MockGetMuscleVisualData extends Mock implements GetMuscleVisualData {}
-
 class MockGetExercisePersonalRecord extends Mock
     implements GetExercisePersonalRecord {}
 
 WorkoutSet? _lastWeekSet;
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(TimePeriod.week);
-  });
-
   late MockAddWorkoutSet mockAddWorkoutSet;
   late MockGetWeeklySets mockGetWeeklySets;
   late MockCalculateMuscleStimulus mockCalculateMuscleStimulus;
-  late MockGetMuscleVisualData mockGetMuscleVisualData;
   late MockGetExercisePersonalRecord mockGetExercisePersonalRecord;
   late WorkoutBloc bloc;
 
@@ -76,30 +65,10 @@ void main() {
     createdAt: DateTime(2025, 12, 1),
   );
 
-  MuscleVisualData visual({
-    required String muscle,
-    required double intensity,
-    MuscleVisualBucket bucket = MuscleVisualBucket.moderate,
-  }) {
-    return MuscleVisualData(
-      muscleGroup: muscle,
-      totalStimulus: intensity,
-      threshold: 1.0,
-      visualIntensity: intensity,
-      bucket: bucket,
-      coverageState: MuscleVisualCoverageState.partial,
-      aggregationMode: MuscleVisualAggregationMode.rollingWeeklyLoad,
-      visibleSurfaces: const <MuscleVisualSurface>{MuscleVisualSurface.front},
-      overflowAmount: 0,
-      hasTrained: true,
-    );
-  }
-
   setUp(() {
     mockAddWorkoutSet = MockAddWorkoutSet();
     mockGetWeeklySets = MockGetWeeklySets();
     mockCalculateMuscleStimulus = MockCalculateMuscleStimulus();
-    mockGetMuscleVisualData = MockGetMuscleVisualData();
     mockGetExercisePersonalRecord = MockGetExercisePersonalRecord();
 
     // Default stubs so legacy tests that don't care about the new deps still
@@ -107,17 +76,11 @@ void main() {
     when(
       () => mockGetExercisePersonalRecord(any()),
     ).thenAnswer((_) async => const Right<Failure, WorkoutSet?>(null));
-    when(() => mockGetMuscleVisualData(any())).thenAnswer(
-      (_) async => const Right<Failure, Map<String, MuscleVisualData>>(
-        <String, MuscleVisualData>{},
-      ),
-    );
 
     bloc = WorkoutBloc(
       addWorkoutSet: mockAddWorkoutSet,
       getWeeklySets: mockGetWeeklySets,
       calculateMuscleStimulus: mockCalculateMuscleStimulus,
-      getMuscleVisualData: mockGetMuscleVisualData,
       getExercisePersonalRecord: mockGetExercisePersonalRecord,
     );
   });
@@ -290,14 +253,6 @@ void main() {
         when(() => mockGetExercisePersonalRecord('exercise-1')).thenAnswer(
           (_) async => Right<Failure, WorkoutSet?>(personalRecordSet),
         );
-        when(() => mockGetMuscleVisualData(TimePeriod.week)).thenAnswer(
-          (_) async => Right<Failure, Map<String, MuscleVisualData>>(
-            <String, MuscleVisualData>{
-              'chest': visual(muscle: 'chest', intensity: 0.55),
-              'triceps': visual(muscle: 'triceps', intensity: 0.20),
-            },
-          ),
-        );
 
         // Prime the weekly cache so setsToday/volumeToday can compute.
         when(
@@ -318,31 +273,14 @@ void main() {
         expect(insight.personalRecord?.id, 'pr-set');
         expect(insight.setsToday, 2);
         expect(insight.volumeTodayKg, 80 * 10 + 80 * 8);
-        expect(insight.muscles.length, 2);
-        // chest reads its canonical visual data directly (0.55 → 55%).
-        final chest = insight.muscles.firstWhere(
-          (m) => m.coarseGroup == 'chest',
-        );
-        expect(chest.percent, 55);
-        final triceps = insight.muscles.firstWhere(
-          (m) => m.coarseGroup == 'triceps',
-        );
-        expect(triceps.percent, 20);
       },
     );
 
     test('logging a set recomputes insight with refreshed data', () async {
-      // First selection: PR 90, fatigue 0.20.
+      // First selection: PR 90.
       when(() => mockGetExercisePersonalRecord('exercise-1')).thenAnswer(
         (_) async =>
             Right<Failure, WorkoutSet?>(personalRecordSet.copyWith(weight: 90)),
-      );
-      when(() => mockGetMuscleVisualData(TimePeriod.week)).thenAnswer(
-        (_) async => Right<Failure, Map<String, MuscleVisualData>>(
-          <String, MuscleVisualData>{
-            'chest': visual(muscle: 'chest', intensity: 0.20),
-          },
-        ),
       );
       when(
         () => mockGetWeeklySets(),
@@ -353,17 +291,10 @@ void main() {
       bloc.add(SelectExerciseForInsightEvent(exercise));
       await Future<void>.delayed(Duration.zero);
 
-      // Now log a set: PR climbs to 105, fatigue jumps to 0.80.
+      // Now log a set: PR climbs to 105.
       when(
         () => mockGetExercisePersonalRecord('exercise-1'),
       ).thenAnswer((_) async => Right<Failure, WorkoutSet?>(personalRecordSet));
-      when(() => mockGetMuscleVisualData(TimePeriod.week)).thenAnswer(
-        (_) async => Right<Failure, Map<String, MuscleVisualData>>(
-          <String, MuscleVisualData>{
-            'chest': visual(muscle: 'chest', intensity: 0.80),
-          },
-        ),
-      );
       when(
         () => mockAddWorkoutSet(workoutSet),
       ).thenAnswer((_) async => const Right(null));
@@ -385,8 +316,6 @@ void main() {
       final insight = loaded.selectedInsight;
       expect(insight, isNotNull);
       expect(insight!.personalRecord?.weight, 105);
-      final chest = insight.muscles.firstWhere((m) => m.coarseGroup == 'chest');
-      expect(chest.percent, 80);
     });
 
     test('clear insight emits WorkoutLoaded without insight', () async {
@@ -422,13 +351,6 @@ void main() {
         when(() => mockGetExercisePersonalRecord('exercise-1')).thenAnswer(
           (_) async => Right<Failure, WorkoutSet?>(personalRecordSet),
         );
-        when(() => mockGetMuscleVisualData(TimePeriod.week)).thenAnswer(
-          (_) async => Right<Failure, Map<String, MuscleVisualData>>(
-            <String, MuscleVisualData>{
-              'chest': visual(muscle: 'chest', intensity: 0.55),
-            },
-          ),
-        );
         when(
           () => mockGetWeeklySets(),
         ).thenAnswer((_) async => Right(weeklySets));
@@ -458,7 +380,6 @@ void main() {
           expect(insight.personalRecord, heavierSet);
           expect(insight.setsToday, 3);
           expect(insight.volumeTodayKg, 80 * 10 + 80 * 8 + 110 * 3);
-          expect(insight.muscles, hasLength(1));
 
           // Finish the write so the handler completes before tear-down.
           write.complete(const Left(DatabaseFailure('test finished')));
@@ -499,7 +420,6 @@ void main() {
         expect(insight.personalRecord, personalRecordSet);
         expect(insight.setsToday, 2);
         expect(insight.volumeTodayKg, 80 * 10 + 80 * 8);
-        expect(insight.muscles, hasLength(1));
       });
     });
   });

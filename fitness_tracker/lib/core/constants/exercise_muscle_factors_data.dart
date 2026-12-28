@@ -20,7 +20,7 @@ class ExerciseMuscleFactorsData {
   /// muscle group" banner even though biomechanically identical seed data
   /// exists. Normalizing both sides collapses all those variants onto a
   /// single key.
-  static String _normalizeName(String name) {
+  static String normalizeName(String name) {
     final buffer = StringBuffer();
     for (final codeUnit in name.toLowerCase().codeUnits) {
       final isLower = codeUnit >= 0x61 && codeUnit <= 0x7a;
@@ -37,7 +37,7 @@ class ExerciseMuscleFactorsData {
     if (cached != null) return cached;
     final built = <String, List<MuscleFactorData>>{};
     for (final entry in getAllFactors().entries) {
-      built[_normalizeName(entry.key)] = entry.value;
+      built[normalizeName(entry.key)] = entry.value;
     }
     return _cachedFactorsByNormalizedName = built;
   }
@@ -426,15 +426,15 @@ class ExerciseMuscleFactorsData {
 
   /// Validate that an exercise has factors defined.
   ///
-  /// Lookup is name-normalized — see [_normalizeName] — so "Sit-ups",
+  /// Lookup is name-normalized — see [normalizeName] — so "Sit-ups",
   /// "Sit Ups", and "sit ups" all resolve to the same seed entry.
   static bool hasFactors(String exerciseName) {
-    return _factorsByNormalizedName().containsKey(_normalizeName(exerciseName));
+    return _factorsByNormalizedName().containsKey(normalizeName(exerciseName));
   }
 
   /// Get factors for a specific exercise (name-normalized lookup).
   static List<MuscleFactorData>? getFactorsForExercise(String exerciseName) {
-    return _factorsByNormalizedName()[_normalizeName(exerciseName)];
+    return _factorsByNormalizedName()[normalizeName(exerciseName)];
   }
 
   /// Get all exercises that target a specific muscle group

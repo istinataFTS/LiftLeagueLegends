@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedAt": "2026-12-02",
-  "fingerprint": "4246bf46b487e45f",
+  "fingerprint": "760d48c70f62c45a",
   "features": {
     "auth": {
       "summary": "Authentication cubits for sign-in, sign-up, and OTP verification.",
@@ -58,28 +58,33 @@
       ],
       "blocs": [
         "HomeBloc",
-        "MuscleVisualBloc"
+        "MuscleVisualBloc",
+        "FatigueAdjustmentCubit"
       ],
       "repositories": [
         "lib/domain/repositories/app_session_repository.dart",
+        "lib/domain/repositories/fatigue_adjustment_repository.dart",
         "lib/domain/repositories/muscle_factor_repository.dart",
         "lib/domain/repositories/muscle_stimulus_repository.dart",
         "lib/domain/repositories/nutrition_log_repository.dart"
       ],
       "useCases": [
         "lib/domain/usecases/muscle_stimulus/get_muscle_visual_data.dart",
+        "lib/domain/usecases/fatigue/get_muscle_fatigue.dart",
         "lib/features/home/application/usecases/load_home_dashboard_data.dart"
       ],
       "injectionModule": [
         "lib/injection/injection_container.dart",
+        "lib/injection/modules/register_fatigue_module.dart",
         "lib/injection/modules/register_muscle_stimulus_module.dart"
       ],
       "tables": [
         "exercise_muscle_factors",
+        "app_metadata",
         "muscle_stimulus"
       ],
-      "notes": "HomeBloc is registered directly in injection_container.dart (no dedicated module file). MuscleVisualBloc is in register_muscle_stimulus_module.dart. LoadHomeDashboardData is a feature-local use case wrapper under lib/features/home/application/usecases/. MuscleVisualLoading carries previousMuscleData, so a refresh or period/mode switch keeps drawing the last figure; the spinner shows only on the first load. GetMuscleVisualData makes one repository call per period (getAllStimulusForDate for today/fatigue, getTotalVolumeByMuscle for month/all-time) instead of one per muscle.",
-      "fingerprint": "9729abc193a7afba"
+      "notes": "HomeBloc is registered directly in injection_container.dart (no dedicated module file). MuscleVisualBloc is in register_muscle_stimulus_module.dart. LoadHomeDashboardData is a feature-local use case wrapper under lib/features/home/application/usecases/. MuscleVisualLoading carries previousMuscleData, so a refresh or period/mode switch keeps drawing the last figure; the spinner shows only on the first load. GetMuscleVisualData makes one repository call per period (getAllStimulusForDate for today, getTotalVolumeByMuscle for month/all-time) instead of one per muscle; fatigue (the default view) comes from GetMuscleFatigue, computed on demand by the pure rules in lib/domain/fatigue/ from the last 270 days of sets plus the phone copy of fatigue_adjustments (app_metadata session.fatigue_adjustments). Nothing derived is stored. The Adjust sheet (adjust_fatigue_sheet.dart) uses FatigueAdjustmentCubit from di.sl; adjustments are saved on the server (supabase/migrations/20261225000000_fatigue_adjustments.sql) and re-read after every sync by FatigueAdjustmentRefreshHook. RefreshIfStaleEvent reloads the fatigue view when it is 5 minutes old: on Home entry, on app resume and after a swipe back from the Game side.",
+      "fingerprint": "5636e07123bcecc8"
     },
     "library": {
       "summary": "Exercise and meal catalog management (browse, create, edit, delete).",
@@ -158,8 +163,8 @@
         "nutrition_logs",
         "workout_sets"
       ],
-      "notes": "WorkoutBloc also consumes calculate_muscle_stimulus (from the muscle_stimulus domain layer) to compute stimulation scores on each rep-set log. WorkoutBloc also exposes ExerciseInsight (PR / muscles / sets-today) via SelectExerciseForInsightEvent + ClearExerciseInsightEvent; insight is recomputed in _loadWeeklySetsData after every successful add so the Exercise tab refreshes the same frame the feed updates. GetExercisePersonalRecord returns the heaviest WorkoutSet for an exercise (tie-break higher reps). The Exercise tab header renders only the PR badge and the sets-today count — the per-muscle fatigue chips were removed; ExerciseInsight.muscles is still populated but nothing in Log paints it. The effort picker lives above the feature layer at lib/presentation/shared/widgets/lift_effort_selector.dart (LiftEffortSelector) because History's edit-set dialog uses it too. A shared MacroLabel widget (lib/features/log/presentation/widgets/shared/macro_label.dart) centralises the macro swatch+caption element (MacroKind enum bundles each macro's label and LiftColors token) — used by LogTodaySoFarCard, LogMealTab's this-entry preview, and LogMacrosTab's row headers.",
-      "fingerprint": "4ff2e956e63fa6ec"
+      "notes": "WorkoutBloc also consumes calculate_muscle_stimulus (from the muscle_stimulus domain layer) to compute stimulation scores on each rep-set log. WorkoutBloc also exposes ExerciseInsight (PR / sets-today / volume-today) via SelectExerciseForInsightEvent + ClearExerciseInsightEvent; insight is recomputed in _loadWeeklySetsData after every successful add so the Exercise tab refreshes the same frame the feed updates. GetExercisePersonalRecord returns the heaviest WorkoutSet for an exercise (tie-break higher reps). The Exercise tab header renders only the PR badge and the sets-today count — the per-muscle fatigue chips were removed, and Log no longer computes fatigue; the model in lib/domain/fatigue is Home's. The effort picker lives above the feature layer at lib/presentation/shared/widgets/lift_effort_selector.dart (LiftEffortSelector) because History's edit-set dialog uses it too. A shared MacroLabel widget (lib/features/log/presentation/widgets/shared/macro_label.dart) centralises the macro swatch+caption element (MacroKind enum bundles each macro's label and LiftColors token) — used by LogTodaySoFarCard, LogMealTab's this-entry preview, and LogMacrosTab's row headers.",
+      "fingerprint": "1133939f3b07d0e5"
     },
     "profile": {
       "summary": "User profile view and sign-out; manages authenticated-user metadata.",

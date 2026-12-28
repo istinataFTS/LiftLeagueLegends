@@ -109,8 +109,8 @@ class AppDataSeeder {
             if (factorCount > 0) {
               // Factors were freshly seeded (DB migration cleared the old
               // ones).  Rebuild muscle stimulus history so past workout
-              // sets are reflected in the fatigue map and weekly targets
-              // immediately on first launch.
+              // sets are reflected in the volume map immediately on first
+              // launch.
               await _rebuildStimulus();
             }
           },
