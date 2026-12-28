@@ -460,8 +460,9 @@ create policy "avatars: owner delete"
 
 -- ---------------------------------------------------------------------------
 -- fatigue_adjustments: a player's manual changes to one muscle's fatigue,
--- -10 to +20 points, at most once every 7 days per muscle. The server stamps
--- the time, and rows can't be changed or deleted.
+-- -10 to +20 points, at most once every 7 days per muscle by the server's
+-- clock (created_at). made_at is when the phone says it was made, at most a
+-- day off. Rows can't be changed or deleted.
 -- ---------------------------------------------------------------------------
 create table if not exists public.fatigue_adjustments (
   id           uuid        primary key default gen_random_uuid(),
@@ -473,6 +474,7 @@ create table if not exists public.fatigue_adjustments (
                  'hipadductors', 'quads', 'hamstrings', 'calves')),
   delta_points smallint    not null
                  check (delta_points between -10 and 20 and delta_points <> 0),
+  made_at      timestamptz not null default now(),
   created_at   timestamptz not null default now()
 );
 
@@ -488,6 +490,13 @@ set search_path = public
 as $$
 begin
   new.created_at := now();
+  -- By the phone's clock, like its sets, so the two stay in order. One that
+  -- is more than a day off is not a clock running fast or slow.
+  if new.made_at is null
+    or new.made_at not between now() - interval '1 day' and now() + interval '1 day'
+  then
+    new.made_at := now();
+  end if;
   perform pg_advisory_xact_lock(hashtext(new.user_id::text || ':' || new.muscle));
   if exists (
     select 1 from public.fatigue_adjustments a

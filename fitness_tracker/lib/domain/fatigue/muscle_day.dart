@@ -49,17 +49,42 @@ class _SetDose {
 
 /// A set that checks whether its muscle had recovered.
 class RecoveryCheck {
-  const RecoveryCheck({required this.set, required this.capacity});
+  const RecoveryCheck({required this.set, required this.usual});
 
   final FatigueSet set;
 
-  /// The best from the 90 days before the set's training day.
+  /// The usual day on the set's exercise before its training day.
+  final UsualDay usual;
+
+  /// Reps fewer than on a usual day (negative: more). Hard and Max are
+  /// easily mixed up, so there are two readings: trusting the picks, and
+  /// comparing the reps alone. Ready counts the better one and not ready the
+  /// worse one, so a mixed-up pick teaches nothing.
+  double missingReps({required bool ready}) {
+    final double byPick =
+        SetEffort.possibleReps(capacity: usual.capacity, weight: set.weight) -
+        SetEffort.pickerRepsLeft(set.intensity) -
+        set.reps;
+    final double byReps =
+        SetEffort.possibleReps(
+          capacity: usual.repsOnlyCapacity,
+          weight: set.weight,
+        ) -
+        set.reps;
+    return ready ? math.min(byPick, byReps) : math.max(byPick, byReps);
+  }
+}
+
+/// What the player usually manages on an exercise: the median of each
+/// training day's best hard set. A best day would make every normal day
+/// look short.
+class UsualDay {
+  const UsualDay({required this.capacity, required this.repsOnlyCapacity});
+
   final double capacity;
 
-  /// Reps the set should reach at its weight and picked effort.
-  double get expectedReps =>
-      SetEffort.possibleReps(capacity: capacity, weight: set.weight) -
-      SetEffort.pickerRepsLeft(set.intensity);
+  /// The same without credit for reps left.
+  final double repsOnlyCapacity;
 }
 
 class MuscleDays {
@@ -99,6 +124,7 @@ class MuscleDays {
       }
 
       final Map<String, double?> bestBefore = <String, double?>{};
+      final Map<String, UsualDay?> usualBefore = <String, UsualDay?>{};
       final Map<String, MuscleDay> today = <String, MuscleDay>{};
       for (final FatigueSet s in daySets) {
         final double? capacity = bestBefore.putIfAbsent(
@@ -129,9 +155,14 @@ class MuscleDays {
           );
           if (muscleDay.check == null &&
               share.value >= 1.0 &&
-              s.intensity >= FatigueConstants.checkMinIntensity &&
-              capacity != null) {
-            muscleDay.check = RecoveryCheck(set: s, capacity: capacity);
+              s.intensity >= FatigueConstants.checkMinIntensity) {
+            final UsualDay? usual = usualBefore.putIfAbsent(
+              _key(s),
+              () => _usual(history[_key(s)], day),
+            );
+            if (usual != null) {
+              muscleDay.check = RecoveryCheck(set: s, usual: usual);
+            }
           }
         }
       }
@@ -163,6 +194,13 @@ class MuscleDays {
               reps: s.reps,
               intensity: s.intensity,
             ),
+            s.intensity >= FatigueConstants.checkMinIntensity
+                ? SetEffort.capacity(
+                    weight: s.weight,
+                    reps: s.reps,
+                    intensity: FatigueConstants.pickerRepsLeft.length - 1,
+                  )
+                : null,
           ),
         );
       }
@@ -190,11 +228,41 @@ class MuscleDays {
     }
     return best;
   }
+
+  /// Null when too few recent days have a hard set to say what is usual.
+  static UsualDay? _usual(List<_Capacity>? entries, DateTime day) {
+    if (entries == null) return null;
+    final DateTime from = _daysBefore(day, FatigueConstants.usualWindow.inDays);
+    final Map<DateTime, double> capacities = <DateTime, double>{};
+    final Map<DateTime, double> repsOnly = <DateTime, double>{};
+    for (final _Capacity c in entries) {
+      final double? hard = c.repsOnlyIfHard;
+      if (hard == null || c.day.isBefore(from)) continue;
+      capacities[c.day] = math.max(capacities[c.day] ?? 0, c.value);
+      repsOnly[c.day] = math.max(repsOnly[c.day] ?? 0, hard);
+    }
+    if (capacities.length < FatigueConstants.usualMinDays) return null;
+    return UsualDay(
+      capacity: _median(capacities.values),
+      repsOnlyCapacity: _median(repsOnly.values),
+    );
+  }
+
+  static double _median(Iterable<double> values) {
+    final List<double> sorted = values.toList()..sort();
+    final int middle = sorted.length ~/ 2;
+    return sorted.length.isOdd
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
 }
 
 class _Capacity {
-  const _Capacity(this.day, this.value);
+  const _Capacity(this.day, this.value, this.repsOnlyIfHard);
 
   final DateTime day;
   final double value;
+
+  /// For a set picked Hard or Max: the same without credit for reps left.
+  final double? repsOnlyIfHard;
 }

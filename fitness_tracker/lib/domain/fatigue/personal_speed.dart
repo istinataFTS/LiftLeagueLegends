@@ -6,6 +6,12 @@ import 'fatigue_constants.dart';
 /// 6): 1.0 = the formula, 0.8 = 20% faster, 1.5 = 50% slower. Between
 /// checks it drifts back toward 1.0, halving the distance every 14 days.
 class PersonalSpeed {
+  PersonalSpeed();
+
+  PersonalSpeed.from(PersonalSpeed other)
+    : _value = other._value,
+      _at = other._at;
+
   double _value = 1.0;
   DateTime? _at;
 

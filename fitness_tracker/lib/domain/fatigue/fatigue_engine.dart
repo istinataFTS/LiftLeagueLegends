@@ -14,8 +14,6 @@ import 'recovery.dart';
 class FatigueEngine {
   const FatigueEngine._();
 
-  static const double _rounding = 1e-6;
-
   /// Sets with the same [FatigueSet.performedAt] (several added for a past
   /// day all count at noon) keep the order they have in [sets].
   /// [hasOlderSets]: the player also has sets from before [sets].
@@ -51,20 +49,16 @@ class FatigueEngine {
           _Event.dayEnd(day),
         ],
       for (final FatigueAdjustment a in adjustments)
-        if (!a.createdAt.isBefore(replayStart))
-          // The server stamps the time; a phone whose clock runs behind sees
-          // a fresh adjustment as made now, not in the future.
-          _Event.adjust(a, a.createdAt.isAfter(now) ? now : a.createdAt),
+        if (!a.madeAt.isBefore(replayStart))
+          // Made on another phone whose clock runs ahead of this one: it
+          // counts as made now, not in the future.
+          _Event.adjust(a, a.madeAt.isAfter(now) ? now : a.madeAt),
     ]..sort(_Event.compare);
 
     final DateTime? firstSetAt = done.firstOrNull?.performedAt;
-    final PersonalSpeed speed = PersonalSpeed();
+    PersonalSpeed speed = PersonalSpeed();
+    _DayOfChecks? checks;
     final Map<String, MuscleTrack> tracks = <String, MuscleTrack>{};
-
-    /// Sets that already moved the speed. A set can be the check of several
-    /// muscles (a custom exercise may give each a full share), but it is one
-    /// piece of news about the player.
-    final Set<FatigueSet> taught = Set<FatigueSet>.identity();
 
     /// Hours an adjustment made between two of a day's sets added or took
     /// off, due when that day ends: the day counts as one piece at its last
@@ -78,18 +72,18 @@ class FatigueEngine {
       switch (event.kind) {
         case _Kind.check:
           final MuscleDay day = event.day!;
-          final RecoveryCheck check = day.check!;
-          if (taught.contains(check.set)) break;
-          final bool moved = _check(
-            check,
+          if (checks?.day != day.day) checks = _DayOfChecks(day.day, speed);
+          checks!.add(
+            day.check!,
             // What was left from before today, adjustments included.
             ready: track.hoursLeftAt(event.at) + (adjustedHours[day] ?? 0) <= 0,
+          );
+          speed = checks.speedAt(
+            event.at,
             isBeginner: event.at.isBefore(
               firstSetAt!.add(FatigueConstants.beginnerPeriod),
             ),
-            speed: speed,
           );
-          if (moved) taught.add(check.set);
         case _Kind.adjust:
           final int points = event.adjustment!.deltaPoints;
           final MuscleDay? day = _dayInProgress(days, event.muscle, event.at);
@@ -137,29 +131,6 @@ class FatigueEngine {
     );
   }
 
-  /// Design rule 6: falling short on a ready muscle means slower recovery,
-  /// matching your best on an unready one means faster. Returns whether the
-  /// speed was moved.
-  static bool _check(
-    RecoveryCheck check, {
-    required bool ready,
-    required bool isBeginner,
-    required PersonalSpeed speed,
-  }) {
-    final DateTime at = check.set.performedAt;
-    // Rounding puts about 3 in 10 exact repeats a hair above the reps done.
-    final double missing = check.expectedReps - check.set.reps;
-    if (ready && missing >= FatigueConstants.shortfallReps - _rounding) {
-      speed.slower(at);
-      return true;
-    }
-    if (!ready && !isBeginner && missing <= _rounding) {
-      speed.faster(at);
-      return true;
-    }
-    return false;
-  }
-
   static void _adjust(MuscleTrack track, int points, DateTime at) {
     final double target = (track.slowAt(at) + points)
         .clamp(0.0, 100.0)
@@ -178,6 +149,48 @@ class FatigueEngine {
     }
     return null;
   }
+}
+
+/// One training day's checks, all muscles together. Bad sleep or a good day
+/// shows in every muscle at once, so the whole day is one piece of news and
+/// moves the speed at most once (design rule 6).
+class _DayOfChecks {
+  _DayOfChecks(this.day, this._before);
+
+  final DateTime day;
+
+  /// The speed when the day began; never changed here.
+  final PersonalSpeed _before;
+
+  /// Reps missing per set. A set can be the check of several muscles (a
+  /// custom exercise may give each a full share) and counts once.
+  final Map<FatigueSet, double> _ready = Map<FatigueSet, double>.identity();
+  final Map<FatigueSet, double> _notReady = Map<FatigueSet, double>.identity();
+
+  /// Rounding puts about 3 in 10 exact repeats a hair above the reps done.
+  static const double _rounding = 1e-6;
+
+  void add(RecoveryCheck check, {required bool ready}) {
+    (ready ? _ready : _notReady)[check.set] = check.missingReps(ready: ready);
+  }
+
+  /// The speed after the checks so far: slower when ready muscles fell short
+  /// on average, else faster when unready ones matched a usual day.
+  PersonalSpeed speedAt(DateTime at, {required bool isBeginner}) {
+    final PersonalSpeed speed = PersonalSpeed.from(_before);
+    if (_ready.isNotEmpty &&
+        _average(_ready) >= FatigueConstants.shortfallReps - _rounding) {
+      speed.slower(at);
+    } else if (_notReady.isNotEmpty &&
+        !isBeginner &&
+        _average(_notReady) <= _rounding) {
+      speed.faster(at);
+    }
+    return speed;
+  }
+
+  static double _average(Map<FatigueSet, double> missing) =>
+      missing.values.reduce((double a, double b) => a + b) / missing.length;
 }
 
 /// Same-moment events run in this order.

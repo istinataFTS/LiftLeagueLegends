@@ -78,6 +78,11 @@ class FatigueConstants {
   static const double slowerStep = 0.10;
   static const double fasterStep = 0.05;
   static const int shortfallReps = 2;
+
+  /// A usual day on an exercise: the median over this window, once it holds
+  /// [usualMinDays] training days.
+  static const Duration usualWindow = Duration(days: 42);
+  static const int usualMinDays = 3;
   static const Duration speedHalfLife = Duration(days: 14);
   static const Duration beginnerPeriod = Duration(days: 60);
 

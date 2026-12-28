@@ -61,12 +61,15 @@ class FatigueAdjustmentRepositoryImpl implements FatigueAdjustmentRepository {
     required String muscle,
     required int deltaPoints,
   }) {
+    // Now, not when its turn comes: a set logged meanwhile must stay after it.
+    final DateTime madeAt = _clock.now();
     return _inTurn(
       () => RepositoryGuard.run(() async {
         final FatigueAdjustment saved = await remoteDataSource.insert(
           userId,
           muscle: muscle,
           deltaPoints: deltaPoints,
+          madeAt: madeAt,
         );
         // The server has it now: an unreadable copy must not turn this into
         // "couldn't save". The next fetch brings the older ones back.
@@ -111,7 +114,7 @@ class FatigueAdjustmentRepositoryImpl implements FatigueAdjustmentRepository {
           'user_id': userId,
           'items': <Map<String, dynamic>>[
             for (final FatigueAdjustment a in list)
-              if (!a.createdAt.isBefore(from))
+              if (!a.madeAt.isBefore(from))
                 SupabaseFatigueAdjustmentDto.fromEntity(userId, a).toMap(),
           ],
         },

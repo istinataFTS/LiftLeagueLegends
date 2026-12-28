@@ -211,7 +211,8 @@ void main() {
         createdAt: DateTime(2026, 12, 20, 9),
         id: 'b',
       ),
-      set('bench', DateTime(2026, 10, 1, 10), weight: 100, reps: 5),
+      for (final int d in <int>[1, 5, 9])
+        set('bench', DateTime(2026, 12, d, 10), intensity: 4),
     ]);
     final FatigueReport report = (await build()()).getOrElse(
       () => throw 'failed',
@@ -270,7 +271,7 @@ void main() {
           id: 'a',
           muscle: 'chest',
           deltaPoints: 10,
-          createdAt: DateTime(2026, 12, 20, 12, 30),
+          madeAt: DateTime(2026, 12, 20, 12, 30),
         ),
       ]),
     );

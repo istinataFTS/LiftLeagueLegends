@@ -23,7 +23,7 @@ void main() {
   final DateTime now = DateTime.utc(2026, 12, 20, 12);
 
   FatigueAdjustment adj(String id, DateTime at) =>
-      FatigueAdjustment(id: id, muscle: 'chest', deltaPoints: 5, createdAt: at);
+      FatigueAdjustment(id: id, muscle: 'chest', deltaPoints: 5, madeAt: at);
 
   Map<String, dynamic> copy(String userId, List<FatigueAdjustment> items) =>
       <String, dynamic>{
@@ -35,7 +35,7 @@ void main() {
               'user_id': userId,
               'muscle': a.muscle,
               'delta_points': a.deltaPoints,
-              'created_at': a.createdAt.toUtc().toIso8601String(),
+              'made_at': a.madeAt.toUtc().toIso8601String(),
             },
         ],
       };
@@ -128,7 +128,12 @@ void main() {
         (_) async => copy('user-1', <FatigueAdjustment>[old, recent]),
       );
       when(
-        () => remote.insert('user-1', muscle: 'chest', deltaPoints: 5),
+        () => remote.insert(
+          'user-1',
+          muscle: 'chest',
+          deltaPoints: 5,
+          madeAt: any(named: 'madeAt'),
+        ),
       ).thenAnswer((_) async => saved);
 
       final result = await sut.add('user-1', muscle: 'chest', deltaPoints: 5);
@@ -148,7 +153,12 @@ void main() {
     final FatigueAdjustment saved = adj('new', now);
     when(() => local.readJsonObject(any())).thenThrow(Exception('corrupt'));
     when(
-      () => remote.insert('user-1', muscle: 'chest', deltaPoints: 5),
+      () => remote.insert(
+        'user-1',
+        muscle: 'chest',
+        deltaPoints: 5,
+        madeAt: any(named: 'madeAt'),
+      ),
     ).thenAnswer((_) async => saved);
 
     final Either<Failure, FatigueAdjustment> result = await sut.add(
@@ -180,7 +190,12 @@ void main() {
         () => remote.fetchSince('user-1', any()),
       ).thenAnswer((_) => slow.future);
       when(
-        () => remote.insert('user-1', muscle: 'chest', deltaPoints: 5),
+        () => remote.insert(
+          'user-1',
+          muscle: 'chest',
+          deltaPoints: 5,
+          madeAt: any(named: 'madeAt'),
+        ),
       ).thenAnswer((_) async => adj('new', now));
 
       final Future<Object> fetch = sut.fetch('user-1');
@@ -200,10 +215,54 @@ void main() {
     },
   );
 
+  test('add sends the time on this phone when it was tapped, even when it '
+      'waits for a slow fetch', () async {
+    final FakeClock clock = FakeClock(now);
+    final Completer<List<FatigueAdjustment>> slow =
+        Completer<List<FatigueAdjustment>>();
+    when(() => local.readJsonObject(any())).thenAnswer((_) async => null);
+    when(
+      () => remote.fetchSince('user-1', any()),
+    ).thenAnswer((_) => slow.future);
+    when(
+      () => remote.insert(
+        'user-1',
+        muscle: 'chest',
+        deltaPoints: 5,
+        madeAt: any(named: 'madeAt'),
+      ),
+    ).thenAnswer((_) async => adj('new', now));
+    sut = FatigueAdjustmentRepositoryImpl(
+      remoteDataSource: remote,
+      localDataSource: local,
+      clock: clock,
+    );
+
+    final Future<Object> fetch = sut.fetch('user-1');
+    final Future<Object> add = sut.add(
+      'user-1',
+      muscle: 'chest',
+      deltaPoints: 5,
+    );
+    clock.advance(const Duration(seconds: 20));
+    slow.complete(<FatigueAdjustment>[]);
+    await Future.wait(<Future<Object>>[fetch, add]);
+
+    verify(
+      () =>
+          remote.insert('user-1', muscle: 'chest', deltaPoints: 5, madeAt: now),
+    ).called(1);
+  });
+
   test('add returns the failure when the server refuses', () async {
     when(() => local.readJsonObject(any())).thenAnswer((_) async => null);
     when(
-      () => remote.insert('user-1', muscle: 'chest', deltaPoints: 5),
+      () => remote.insert(
+        'user-1',
+        muscle: 'chest',
+        deltaPoints: 5,
+        madeAt: any(named: 'madeAt'),
+      ),
     ).thenThrow(Exception('offline'));
     expect(
       (await sut.add('user-1', muscle: 'chest', deltaPoints: 5)).isLeft(),
