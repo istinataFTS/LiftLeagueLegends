@@ -42,6 +42,7 @@ class SupabaseFatigueAdjustmentRemoteDataSource
     String userId, {
     required String muscle,
     required int deltaPoints,
+    required DateTime madeAt,
   }) {
     return RemoteDatasourceGuard.run(() async {
       if (!isConfigured) {
@@ -55,6 +56,7 @@ class SupabaseFatigueAdjustmentRemoteDataSource
             'user_id': userId,
             'muscle': muscle,
             'delta_points': deltaPoints,
+            'made_at': madeAt.toUtc().toIso8601String(),
           })
           .select()
           .single();

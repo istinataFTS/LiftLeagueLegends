@@ -590,7 +590,7 @@ void main() {
             id: 'a',
             muscle: 'chest',
             deltaPoints: delta,
-            createdAt: now,
+            madeAt: now,
           ),
         );
       });

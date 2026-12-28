@@ -6,7 +6,7 @@ class SupabaseFatigueAdjustmentDto {
     required this.userId,
     required this.muscle,
     required this.deltaPoints,
-    required this.createdAt,
+    required this.madeAt,
   });
 
   factory SupabaseFatigueAdjustmentDto.fromMap(Map<String, dynamic> map) {
@@ -15,7 +15,7 @@ class SupabaseFatigueAdjustmentDto {
       userId: map['user_id'] as String,
       muscle: map['muscle'] as String,
       deltaPoints: (map['delta_points'] as num).toInt(),
-      createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
+      madeAt: DateTime.parse(map['made_at'] as String).toUtc(),
     );
   }
 
@@ -27,27 +27,27 @@ class SupabaseFatigueAdjustmentDto {
     userId: userId,
     muscle: adjustment.muscle,
     deltaPoints: adjustment.deltaPoints,
-    createdAt: adjustment.createdAt.toUtc(),
+    madeAt: adjustment.madeAt.toUtc(),
   );
 
   final String id;
   final String userId;
   final String muscle;
   final int deltaPoints;
-  final DateTime createdAt;
+  final DateTime madeAt;
 
   Map<String, dynamic> toMap() => <String, dynamic>{
     'id': id,
     'user_id': userId,
     'muscle': muscle,
     'delta_points': deltaPoints,
-    'created_at': createdAt.toUtc().toIso8601String(),
+    'made_at': madeAt.toUtc().toIso8601String(),
   };
 
   FatigueAdjustment toEntity() => FatigueAdjustment(
     id: id,
     muscle: muscle,
     deltaPoints: deltaPoints,
-    createdAt: createdAt,
+    madeAt: madeAt,
   );
 }

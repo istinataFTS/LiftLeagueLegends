@@ -268,7 +268,7 @@ void main() {
       id: 'a-$delta',
       muscle: 'chest',
       deltaPoints: delta,
-      createdAt: at,
+      madeAt: at,
     );
 
     test('removing 10 points lowers the slow part by 10 at that moment', () {
@@ -372,7 +372,22 @@ void main() {
       });
     });
 
-    test('stamped ahead of a phone whose clock runs behind, it still shows '
+    test('made on a phone whose clock runs ahead of this one: the same as '
+        'made now', () {
+      MuscleFatigue madeAt(DateTime at) => chestAt(
+        sets,
+        later,
+        adjustments: <FatigueAdjustment>[adjust(20, at)],
+      );
+      final MuscleFatigue ahead = madeAt(
+        later.add(const Duration(minutes: 30)),
+      );
+      final MuscleFatigue asNow = madeAt(later);
+      expect(ahead.slowPercent, closeTo(asNow.slowPercent, 1e-6));
+      expect(ahead.lastAdjustedAt, later);
+    });
+
+    test('made ahead of a phone whose clock runs behind, it still shows '
         'at once', () {
       final double before = chestAt(sets, later).slowPercent;
       final MuscleFatigue after = chestAt(

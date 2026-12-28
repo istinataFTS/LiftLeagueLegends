@@ -19,6 +19,7 @@ class NoopFatigueAdjustmentRemoteDataSource
     String userId, {
     required String muscle,
     required int deltaPoints,
+    required DateTime madeAt,
   }) {
     throw UnsupportedError(
       'NoopFatigueAdjustmentRemoteDataSource does not support insert.',

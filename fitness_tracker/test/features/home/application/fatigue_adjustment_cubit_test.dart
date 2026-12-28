@@ -81,7 +81,7 @@ void main() {
     id: 'a',
     muscle: 'chest',
     deltaPoints: delta,
-    createdAt: now,
+    madeAt: now,
   );
 
   test('load tells the sheet when only the range changed', () async {

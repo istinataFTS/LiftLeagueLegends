@@ -157,14 +157,23 @@ the studies use (§12, §14).
 **A check** is the first set on a muscle's training day that:
 - works that muscle with share 1.0,
 - is picked Hard or Max,
-- is on an exercise with history (an estimated max from the 90 days before).
+- is on an exercise with a **usual day**: at least 3 training days with a
+  Hard or Max set in the 42 days before. The usual day is the median of those
+  days' best estimated maxes. (The best of 90 days made every normal day look
+  short: simulated players all drifted to 1.5, however fast they recovered.)
 
-Expected reps at that weight = `30 × (max / weight − 1) − picker reps left`.
+Expected reps at that weight = `30 × (usual max / weight − 1) − picker reps
+left`. Hard and Max are easily mixed up, so the reps are also compared on
+their own, ignoring the picks; a result counts only when both readings agree.
+
+All of a training day's checks are **one piece of news**: the day's average
+decides, over ready muscles first, then over unready ones, and it moves the
+speed at most once.
 
 | The muscle was (shown state, adjustments included) | You did | Result |
 |---|---|---|
-| ready | 2+ reps fewer than expected | **slower**: speed + 0.10 |
-| not ready | at least the expected reps | **faster**: speed − 0.05 |
+| ready | 2+ reps fewer than usual | **slower**: speed + 0.10 |
+| not ready | at least the usual reps | **faster**: speed − 0.05 |
 | anything else | | no change |
 
 - **Limits:** speed stays between **0.8** (20% faster than the formula) and
@@ -180,7 +189,7 @@ Expected reps at that weight = `30 × (max / weight − 1) − picker reps left`
 - **Bad news counts double** (+0.10 vs −0.05): two or three weak sessions are
   enough for the figure to show a player who started sleeping badly.
 - One speed per player, from all muscles together.
-  One set moves it at most once, however many muscles it works fully.
+  A set counts once, however many muscles it works fully.
 - Manual adjustments never change it; but a check made after an adjustment
   counts like any other (declare a muscle ready, then fall short → slower).
 
@@ -222,9 +231,12 @@ year counts as a comeback, not as new to the app.
 ### Adjustments
 
 - Supabase migration `20261225000000_fatigue_adjustments.sql`: table
-  `fatigue_adjustments (id, user_id, muscle, delta_points, created_at)` —
+  `fatigue_adjustments (id, user_id, muscle, delta_points, made_at,
+  created_at)` —
   `muscle` checked against the 18 keys, `delta_points` between −10 and 20 and
-  not 0, `created_at` set by the server (no backdating); RLS owner
+  not 0, `created_at` set by the server (it decides once a week), `made_at`
+  by the phone (the clock its sets carry, so an adjustment stays after the
+  training it was meant for; more than a day off counts as now); RLS owner
   select/insert only, no update/delete; a trigger refuses a second
   adjustment for the same user and muscle within 7 days. Re-runnable, like
   the Career migration, and tested the same way (§ Testing).

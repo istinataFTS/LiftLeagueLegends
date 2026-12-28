@@ -13,7 +13,9 @@ void main() {
     'user_id': 'user-1',
     'muscle': 'chest',
     'delta_points': -10,
+    // The server got it at 10:00; this phone's clock said 10:30.
     'created_at': '2026-12-20T10:00:00+00:00',
+    'made_at': '2026-12-20T10:30:00+00:00',
   };
 
   setUp(() async {
@@ -50,14 +52,14 @@ void main() {
           id: 'a-1',
           muscle: 'chest',
           deltaPoints: -10,
-          createdAt: DateTime.utc(2026, 12, 20, 10),
+          madeAt: DateTime.utc(2026, 12, 20, 10, 30),
         ),
       );
     },
   );
 
   test(
-    'insert sends muscle and points only; the server sets the time',
+    'insert sends the time on the phone; created_at is the server\'s',
     () async {
       server.respond = (_) => row;
 
@@ -65,6 +67,9 @@ void main() {
         'user-1',
         muscle: 'chest',
         deltaPoints: -10,
+        // Local, as the phone's clock gives it: sent as is, the server would
+        // read it hours off.
+        madeAt: DateTime.utc(2026, 12, 20, 10, 30).toLocal(),
       );
 
       final FakeSupabaseRequest request = server.requests.single;
@@ -74,8 +79,9 @@ void main() {
         'user_id': 'user-1',
         'muscle': 'chest',
         'delta_points': -10,
+        'made_at': '2026-12-20T10:30:00.000Z',
       });
-      expect(saved.createdAt, DateTime.utc(2026, 12, 20, 10));
+      expect(saved.madeAt, DateTime.utc(2026, 12, 20, 10, 30));
     },
   );
 }

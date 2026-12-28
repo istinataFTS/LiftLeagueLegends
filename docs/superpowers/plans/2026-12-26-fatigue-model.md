@@ -53,6 +53,15 @@ mocktail + bloc_test, sqflite (ffi in tests), supabase_flutter, Postgres 16
 
 The code in the repo is right where it differs from the listings below.
 
+- **After review, 2026-12-28 (Task 5):** the recovery speed is compared with
+  a usual day (median of 42 days, at least 3 of them), not the best of 90;
+  Hard and Max mix-ups teach nothing; a training day moves it at most once.
+  Before, simulated lifters all ended near 1.5 whatever their real speed.
+- **After review, 2026-12-28 (Tasks 6–8):** adjustments also store `made_at`,
+  the phone's own time, and the replay uses it. With only the server's time,
+  a phone running fast put a change made right after training before it, and
+  the weekly change was spent for nothing. The server's `created_at` still
+  decides once a week.
 - **Task 1:** `TrainingDay.performedAt(stored, {createdAt})`. History stores
   a set added for *today* at midnight too; counting it at noon would put it
   in the future all morning, and the figure would ignore it. Logged the same
