@@ -90,6 +90,9 @@ class GameStrings {
   static const String weightGateBody =
       'Enter your body weight to play. We use it to match you with players '
       'of similar weight. Update it every two months.';
+  static const String weightGateVisible =
+      'Other players can see it. You can hide it in Career.';
+  static const String weightGateHidden = 'It stays hidden from other players.';
   static const String weightDialogBody = 'Saving restarts the two-month clock.';
   static const String save = 'Save';
   static const String cancel = 'Cancel';

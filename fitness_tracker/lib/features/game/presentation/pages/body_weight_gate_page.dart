@@ -35,6 +35,16 @@ class BodyWeightGatePage extends StatelessWidget {
                 color: LiftColors.textSecondary,
               ),
             ),
+            const SizedBox(height: 8),
+            Text(
+              // Shown to others from the first save unless hidden before.
+              state.weight?.isVisible ?? true
+                  ? GameStrings.weightGateVisible
+                  : GameStrings.weightGateHidden,
+              style: LiftText.bodyMedium.copyWith(
+                color: LiftColors.textSecondary,
+              ),
+            ),
             const SizedBox(height: 24),
             BodyWeightForm(
               unit: SettingsScope.weightUnitOf(context),

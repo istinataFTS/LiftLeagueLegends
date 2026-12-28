@@ -352,4 +352,34 @@ void main() {
     expect(find.text('Enter a weight between 67 and 661 lbs.'), findsOneWidget);
     verifyNever(() => weight.save(any()));
   });
+
+  testWidgets('the gate says who will see the weight before it is saved', (
+    WidgetTester tester,
+  ) async {
+    Future<void> pumpGate(BodyWeight? current) async {
+      stub<BodyWeightState>(
+        weight,
+        BodyWeightState(status: BodyWeightStatus.needed, weight: current),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(buildSubject(page: const BodyWeightGatePage()));
+      await tester.pump();
+    }
+
+    const String visible =
+        'Other players can see it. You can hide it in Career.';
+    const String hidden = 'It stays hidden from other players.';
+
+    await pumpGate(null);
+    expect(find.text(visible), findsOneWidget);
+    expect(find.text(hidden), findsNothing);
+
+    await pumpGate(bodyWeight);
+    expect(find.text(visible), findsOneWidget);
+
+    // Asked again after two months, with the weight hidden since.
+    await pumpGate(bodyWeight.copyWith(isVisible: false));
+    expect(find.text(visible), findsNothing);
+    expect(find.text(hidden), findsOneWidget);
+  });
 }
