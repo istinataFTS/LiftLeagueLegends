@@ -60,20 +60,47 @@ class SupabaseBodyWeightRemoteDataSource implements BodyWeightRemoteDataSource {
   }
 
   @override
-  Future<BodyWeight> updateVisibility(String userId, bool isVisible) {
+  Future<BodyWeight> updateVisibility(String userId, bool isVisible) async {
+    // A "show" the app gave up waiting for can still reach the server, even
+    // after the player has hidden the weight. So it applies only to the row
+    // as it was just before; hiding always applies. The read has its own time
+    // limit: when it runs out, nothing is sent at all.
+    final String? version = isVisible ? await _version(userId) : null;
+
     return RemoteDatasourceGuard.run(() async {
       _requireConfigured('updateVisibility');
 
-      final dynamic data = await clientProvider.client
+      var update = clientProvider.client
           .from(_tableName)
           .update(<String, dynamic>{'is_visible': isVisible})
-          .eq('user_id', userId)
-          .select()
-          .single();
+          .eq('user_id', userId);
+      if (version != null) update = update.eq('updated_at', version);
 
-      return SupabaseBodyWeightDto.fromMap(
-        Map<String, dynamic>.from(data as Map),
-      ).toEntity();
+      final List<Map<String, dynamic>> rows = await update.select();
+      if (rows.isEmpty) {
+        throw const RemoteSyncException(
+          'The body weight is missing or changed meanwhile; '
+          'its visibility was left as it is',
+        );
+      }
+      return SupabaseBodyWeightDto.fromMap(rows.single).toEntity();
+    });
+  }
+
+  /// The row's `updated_at` exactly as the server wrote it: a parsed date
+  /// could lose digits and match nothing.
+  Future<String> _version(String userId) {
+    return RemoteDatasourceGuard.run(() async {
+      _requireConfigured('updateVisibility');
+
+      final List<Map<String, dynamic>> rows = await clientProvider.client
+          .from(_tableName)
+          .select('updated_at')
+          .eq('user_id', userId);
+      if (rows.isEmpty) {
+        throw const RemoteSyncException('There is no body weight to show');
+      }
+      return rows.single['updated_at'] as String;
     });
   }
 

@@ -258,6 +258,20 @@ create policy "user_profiles: owner delete"
   using (id = auth.uid());
 
 -- ---------------------------------------------------------------------------
+-- Access for the app to the five tables above. New Supabase projects don't
+-- give it by default (since 2026-05-30); the policies still decide which
+-- rows. Tables below grant their own.
+-- ---------------------------------------------------------------------------
+grant select, insert, update, delete
+  on table public.exercises, public.meals, public.workout_sets,
+           public.nutrition_logs, public.user_profiles
+  to authenticated;
+grant all
+  on table public.exercises, public.meals, public.workout_sets,
+           public.nutrition_logs, public.user_profiles
+  to service_role;
+
+-- ---------------------------------------------------------------------------
 -- player_body_weights (game: matchmaking and the Career card)
 -- Owner-only. Other players read a weight only through player_body_weight().
 -- ---------------------------------------------------------------------------
@@ -299,6 +313,13 @@ create trigger trg_player_body_weights_keep_latest
   for each row execute function public.keep_latest_body_weight();
 
 alter table public.player_body_weights enable row level security;
+
+-- Since 2026-10-30 Supabase no longer opens new tables to the app: without
+-- these grants every request is refused. The policies still decide which
+-- rows. The revoke gives the same access on projects with the old default.
+revoke all on table public.player_body_weights from anon, authenticated;
+grant select, insert, update on table public.player_body_weights to authenticated;
+grant all on table public.player_body_weights to service_role;
 
 drop policy if exists "player_body_weights: owner select"
   on public.player_body_weights;
