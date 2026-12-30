@@ -341,6 +341,10 @@ void main() {
         verify(
           () => localDataSource.delete(AppMetadataKeys.cachedBodyWeight),
         ).called(1);
+        verify(
+          () =>
+              localDataSource.delete(AppMetadataKeys.cachedFatigueAdjustments),
+        ).called(1);
         verify(() => localDataSource.delete('session.user')).called(1);
         verify(
           () => localDataSource.delete(

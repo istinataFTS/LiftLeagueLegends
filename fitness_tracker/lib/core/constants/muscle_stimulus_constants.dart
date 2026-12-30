@@ -80,40 +80,6 @@ class MuscleStimulus {
     calves: 'Calves',
   };
 
-  // ==================== RECOVERY RATES (k values) ====================
-  /// Recovery decay rates for each canonical muscle group (per hour).
-  /// Merged sub-regions share the rate of their former parent group.
-  static const Map<String, double> recoveryRates = <String, double>{
-    // Shoulders
-    shoulders: 0.030,
-    rearDelts: 0.030,
-    // Traps
-    upperTraps: 0.028,
-    lowerTraps: 0.028,
-    // Chest
-    chest: 0.027,
-    // Back
-    lats: 0.024,
-    lowerBack: 0.023,
-    // Arms
-    biceps: 0.032,
-    triceps: 0.032,
-    forearms: 0.035,
-    // Core / waist
-    abs: 0.020,
-    obliques: 0.020,
-    lovehandles: 0.020,
-    // Hips / legs
-    glutes: 0.022,
-    hipadductors: 0.021,
-    quads: 0.021,
-    hamstrings: 0.022,
-    calves: 0.033,
-  };
-
-  /// Default recovery rate for unknown muscles
-  static const double defaultRecoveryRate = 0.025;
-
   // ==================== CALCULATION CONSTANTS ====================
 
   /// Formula: (intensity / maxIntensity) ^ intensityExponent
@@ -159,31 +125,22 @@ class MuscleStimulus {
   static const double colorThresholdYellow = 0.45;
   static const double colorThresholdOrange = 0.70;
 
-  // ==================== FATIGUE MODEL (0–100) ====================
-  /// Divisor that maps raw exercise stress to the 0–100 fatigue scale.
-  static const double fatigueNormalizationConstant = 250.0;
+  // ==================== VOLUME ====================
 
   /// Nominal per-rep load (kg) added to every set's external weight when
-  /// computing fatigue and volume, so bodyweight sets (`weight == 0`) still
-  /// accumulate load. `effectiveLoad = weight + bodyweightRepLoad`.
-  ///
-  /// Tuned to 25 kg: a pure-bodyweight set scales meaningfully with
-  /// reps/intensity/factor, while non-trivial weighted sets shift only
-  /// modestly (e.g. a 100 kg set's effective load rises ~25%). Without this,
-  /// `weight * reps == 0` made every bodyweight movement contribute exactly
-  /// zero fatigue regardless of muscle activation.
+  /// computing volume, so bodyweight sets (`weight == 0`) still count.
+  /// `effectiveLoad = weight + bodyweightRepLoad`.
   static const double bodyweightRepLoad = 25.0;
 
-  /// Recovery decay coefficients: fatigue *= e^(-(linear*t + quadratic*t^2)), t in days.
-  static const double fatigueDecayLinearCoeff = 0.25;
-  static const double fatigueDecayQuadraticCoeff = 0.06;
+  // ==================== FATIGUE COLOURS ====================
 
-  /// Fatigue band lower bounds on the **normalized** 0..1 scale (fatigue/100):
-  /// < mild → recovered (gray); [mild,moderate) → green; [moderate,high) → yellow;
-  /// [high,severe) → orange; >= severe → red.
-  static const double fatigueBandMild = 0.20;
-  static const double fatigueBandModerate = 0.40;
-  static const double fatigueBandHigh = 0.60;
+  /// Band edges on the normalized 0..1 scale (fatigue/100): at or below
+  /// mild → ready (gray); then light, moderate, heavy and maximum over
+  /// 5–30, 30–55, 55–80 and 80–100 (fatigue model spec, rule 4). The fatigue
+  /// itself comes from `GetMuscleFatigue`.
+  static const double fatigueBandMild = 0.05;
+  static const double fatigueBandModerate = 0.30;
+  static const double fatigueBandHigh = 0.55;
   static const double fatigueBandSevere = 0.80;
 
   // ==================== VALIDATION & HELPER METHODS ====================
@@ -210,13 +167,6 @@ class MuscleStimulus {
         .where((String w) => w.isNotEmpty)
         .map((String w) => w[0].toUpperCase() + w.substring(1))
         .join(' ');
-  }
-
-  static double getRecoveryRate(String muscleGroup) {
-    final String canonical = LegacyMuscleGroupMap.canonicalizeMuscleKey(
-      muscleGroup,
-    );
-    return recoveryRates[canonical] ?? defaultRecoveryRate;
   }
 
   static String getIntensityDescription(int intensity) {

@@ -60,6 +60,9 @@ class _BottomNavigationState extends State<BottomNavigation> {
   /// The interface a swipe last settled on.
   int _interface = _trainingInterface;
 
+  /// The Training page open behind the bar.
+  int _trainingPage = _homeTabIndex;
+
   /// The Game page open behind the bar. The Game pages start at Play, and
   /// again each time the weight gate closes and reopens them.
   int _gamePage = 0;
@@ -68,6 +71,10 @@ class _BottomNavigationState extends State<BottomNavigation> {
   /// once the swipe has settled, so the read never shares the swipe's
   /// frames.
   bool _careerReloadPending = false;
+
+  /// The Training side came into view with Home open; its figure is
+  /// refreshed after the swipe, for the same reason.
+  bool _figureRefreshPending = false;
 
   bool _didRequestNutritionLogData = false;
 
@@ -86,11 +93,21 @@ class _BottomNavigationState extends State<BottomNavigation> {
     super.dispose();
   }
 
-  /// The app can sit in the background for days with the Game side open.
+  /// The app can sit in the background for days: the weight behind the Game
+  /// pages may have aged past the limit, and the fatigue on Home has fallen.
   void _onResume() {
     if (_interface == _gameInterface) {
       context.read<BodyWeightCubit>().recheckAge();
+    } else {
+      _refreshFigureIfOnHome();
     }
+  }
+
+  void _refreshFigureIfOnHome() {
+    if (_interface != _trainingInterface || _trainingPage != _homeTabIndex) {
+      return;
+    }
+    context.read<MuscleVisualBloc>().add(const RefreshIfStaleEvent());
   }
 
   void _showInterface(int index) {
@@ -107,7 +124,11 @@ class _BottomNavigationState extends State<BottomNavigation> {
     if (_interface == index) return;
     _releaseKeyboard();
     setState(() => _interface = index);
-    if (index == _gameInterface) _onGameShown();
+    if (index == _gameInterface) {
+      _onGameShown();
+    } else {
+      _figureRefreshPending = true;
+    }
   }
 
   /// Back on the Game side: the weight may have aged past the limit, and a
@@ -121,7 +142,12 @@ class _BottomNavigationState extends State<BottomNavigation> {
   /// The interfaces stopped moving (a swipe or the row's animation ended).
   bool _onInterfaceScrollEnd(ScrollEndNotification notification) {
     // Deeper notifications come from the pages' own lists.
-    if (notification.depth != 0 || !_careerReloadPending) return false;
+    if (notification.depth != 0) return false;
+    if (_figureRefreshPending) {
+      _figureRefreshPending = false;
+      _refreshFigureIfOnHome();
+    }
+    if (!_careerReloadPending) return false;
     _careerReloadPending = false;
     if (_interface == _gameInterface && _gamePage == _careerTabIndex) {
       unawaited(context.read<CareerCubit>().reloadRecords());
@@ -135,6 +161,7 @@ class _BottomNavigationState extends State<BottomNavigation> {
   void _releaseKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
   void _initializeTabIfNeeded(int index) {
+    _trainingPage = index;
     switch (index) {
       case _logTabIndex:
         _ensureExerciseDataLoaded();
@@ -147,6 +174,8 @@ class _BottomNavigationState extends State<BottomNavigation> {
         _ensureMealDataLoaded();
         break;
       case _homeTabIndex:
+        _refreshFigureIfOnHome();
+        break;
       case _profileTabIndex:
         break;
     }

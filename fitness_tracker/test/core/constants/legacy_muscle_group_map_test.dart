@@ -163,16 +163,6 @@ void main() {
         }
       });
 
-      test('every canonical key has a recovery rate', () {
-        for (final String key in MuscleStimulus.allMuscleGroups) {
-          expect(
-            MuscleStimulus.recoveryRates,
-            contains(key),
-            reason: 'canonical key "$key" is missing a recovery rate',
-          );
-        }
-      });
-
       test('strips leading and trailing whitespace', () {
         expect(
           LegacyMuscleGroupMap.canonicalizeMuscleKey('  chest  '),
